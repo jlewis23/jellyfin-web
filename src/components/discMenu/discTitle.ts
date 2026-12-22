@@ -6,6 +6,7 @@ import { playbackManager } from 'components/playback/playbackmanager';
 import Events, { type Event } from 'utils/events';
 
 import { hasTitleEnded } from './hasTitleEnded';
+import { PlayerPageWatcher } from './playerPage';
 
 /** A title that a disc's menu starts, such as the movie. */
 export interface DiscTitle {
@@ -29,22 +30,6 @@ interface PlaybackStopInfo {
     nextItem?: BaseItemDto | null;
 }
 
-function waitUntilPlayerPageCloses(): Promise<void> {
-    const isPlayerPageOpen = () => history.location.pathname === '/video';
-    if (!isPlayerPageOpen()) {
-        return Promise.resolve();
-    }
-
-    return new Promise(resolve => {
-        const unlisten = history.listen(() => {
-            if (!isPlayerPageOpen()) {
-                unlisten();
-                resolve();
-            }
-        });
-    });
-}
-
 /**
  * Plays a title that a disc's menu started, in the normal player.
  * @param item The disc image.
@@ -53,26 +38,33 @@ function waitUntilPlayerPageCloses(): Promise<void> {
  */
 export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promise<DiscTitleResult | null> {
     const isMainTitle = title.MediaSourceId === item.Id;
+    const playerPage = new PlayerPageWatcher();
+    let stopInfo: PlaybackStopInfo;
 
-    await playbackManager.play({
-        // The item's chapters and thumbnails are those of the main title.
-        items: [ isMainTitle ? item : { ...item, Chapters: [], Trickplay: null } ],
-        mediaSourceId: title.MediaSourceId,
-        startPositionTicks: title.StartPositionTicks,
-        audioStreamIndex: title.AudioStreamIndex,
-        subtitleStreamIndex: title.SubtitleStreamIndex,
-        fullscreen: true
-    });
+    try {
+        await playbackManager.play({
+            // The item's chapters and thumbnails are those of the main title.
+            items: [ isMainTitle ? item : { ...item, Chapters: [], Trickplay: null } ],
+            mediaSourceId: title.MediaSourceId,
+            startPositionTicks: title.StartPositionTicks,
+            audioStreamIndex: title.AudioStreamIndex,
+            subtitleStreamIndex: title.SubtitleStreamIndex,
+            fullscreen: true
+        });
 
-    const stopInfo = await new Promise<PlaybackStopInfo>(resolve => {
-        const onPlaybackStop = (_e: Event, info: PlaybackStopInfo) => {
-            Events.off(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
-            resolve(info);
-        };
-        Events.on(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
-    });
+        stopInfo = await new Promise<PlaybackStopInfo>(resolve => {
+            const onPlaybackStop = (_e: Event, info: PlaybackStopInfo) => {
+                Events.off(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
+                resolve(info);
+            };
+            Events.on(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
+        });
 
-    await waitUntilPlayerPageCloses();
+        await playerPage.waitUntilClosed();
+    } finally {
+        playerPage.stop();
+    }
+
     const openItemId = new URLSearchParams(history.location.search).get('id') ?? undefined;
     if (stopInfo.nextItem || openItemId !== item.Id) {
         return null;
