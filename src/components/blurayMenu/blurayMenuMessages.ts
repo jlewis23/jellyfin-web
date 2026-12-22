@@ -6,6 +6,9 @@ export interface BlurayMenuVideo {
     StartPositionTicks: number;
     /** Where to go on after the end, if the video loops. */
     LoopPositionTicks?: number | null;
+    /** The tracks that the disc chose, by its settings or by those in its menus. A subtitle track of -1 means none. */
+    AudioStreamIndex?: number | null;
+    SubtitleStreamIndex?: number | null;
     /** Whether this is a title to play by itself, such as the movie, and not part of the menu. */
     IsTitle: boolean;
 }
