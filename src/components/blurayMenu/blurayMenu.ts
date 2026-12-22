@@ -92,7 +92,12 @@ export class BlurayMenuPlayer {
 
                 // Stopping early goes back to the menu, as a remote control's menu button does.
                 this.video = undefined;
-                this.post(result.hasEnded ? 'TitleEnded' : 'Menu');
+                if (result.hasEnded) {
+                    this.post('TitleEnded');
+                } else {
+                    // Some menus can resume the title from there.
+                    this.post('Menu', { positionTicks: result.positionTicks });
+                }
                 title = await this.showMenu();
             }
         } finally {
@@ -102,10 +107,10 @@ export class BlurayMenuPlayer {
     }
 
     /** Sends a request after the ones before it, so that keys arrive in the order they were pressed. */
-    private post(path: string) {
+    private post(path: string, params?: Record<string, number>) {
         this.lastRequest = this.lastRequest.then(() => this.apiClient.ajax({
             type: 'POST',
-            url: this.apiClient.getUrl(`BlurayMenus/${this.sessionId}/${path}`)
+            url: this.apiClient.getUrl(`BlurayMenus/${this.sessionId}/${path}`, params)
         })).catch((err: unknown) => {
             console.error('[blurayMenu] request failed', path, err);
             this.stop();
