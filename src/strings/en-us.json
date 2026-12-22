@@ -266,6 +266,8 @@
     "DisableVbrAudioEncodingHelp": "Prevent the server from encoding audio with VBR for this client.",
     "Disabled": "Disabled",
     "Disc": "Disc",
+    "DiscMenu": "Disc menu",
+    "DiscMenuButton": "Menu button {0} of {1}",
     "Disconnect": "Disconnect",
     "Display": "Display",
     "DisplayInMyMedia": "Display on home screen",

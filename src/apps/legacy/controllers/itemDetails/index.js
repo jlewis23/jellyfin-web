@@ -17,6 +17,7 @@ import cardBuilder from 'components/cardbuilder/cardBuilder';
 import { buildCardImage } from 'components/cardbuilder/cardImage';
 import { getPortraitShape, getSquareShape } from 'components/cardbuilder/utils/shape';
 import confirm from 'components/confirm/confirm';
+import { hasDiscMenu, showDiscMenu } from 'components/discMenu/discMenu';
 import imageLoader from 'components/images/imageLoader';
 import itemContextMenu from 'components/itemContextMenu';
 import itemHelper from 'components/itemHelper';
@@ -327,6 +328,16 @@ function renderSubtitleSelections(page, mediaSources) {
     }
 }
 
+async function reloadDiscMenuButton(page, item, canPlay) {
+    hideAll(page, 'btnDiscMenu');
+    page.discMenuItemId = item.Id;
+
+    // The page may show another item by the time the server answers.
+    if (canPlay && await hasDiscMenu(item) && page.discMenuItemId === item.Id) {
+        hideAll(page, 'btnDiscMenu', true);
+    }
+}
+
 function reloadPlayButtons(page, item) {
     let canPlay = false;
 
@@ -367,6 +378,8 @@ function reloadPlayButtons(page, item) {
         hideAll(page, 'btnInstantMix');
         hideAll(page, 'btnShuffle');
     }
+
+    reloadDiscMenuButton(page, item, canPlay);
 
     return canPlay;
 }
@@ -2009,6 +2022,10 @@ export default function (view, params) {
         playCurrentItem(actionElem, action);
     }
 
+    function onDiscMenuClick() {
+        showDiscMenu(currentItem);
+    }
+
     function onInstantMixClick() {
         playbackManager.instantMix(currentItem);
     }
@@ -2115,6 +2132,7 @@ export default function (view, params) {
 
         bindAll(view, '.btnPlay', 'click', onPlayClick);
         bindAll(view, '.btnReplay', 'click', onPlayClick);
+        bindAll(view, '.btnDiscMenu', 'click', onDiscMenuClick);
         bindAll(view, '.btnInstantMix', 'click', onInstantMixClick);
         bindAll(view, '.btnShuffle', 'click', onShuffleClick);
         bindAll(view, '.btnPlayTrailer', 'click', onPlayTrailerClick);
