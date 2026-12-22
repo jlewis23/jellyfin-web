@@ -27,6 +27,9 @@ export interface DvdMenuState {
     TitleNumber: number;
     RunTimeTicks: number;
     StartPositionTicks: number;
+    /** The tracks chosen in the disc's menus, if any were. A subtitle track of -1 means none. */
+    AudioStreamIndex?: number | null;
+    SubtitleStreamIndex?: number | null;
 }
 
 export type DvdMenuDirection = 'up' | 'down' | 'left' | 'right';

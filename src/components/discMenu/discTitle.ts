@@ -13,6 +13,9 @@ export interface DiscTitle {
     MediaSourceId?: string | null;
     RunTimeTicks: number;
     StartPositionTicks: number;
+    /** The tracks chosen in the disc's menus, if any were. A subtitle track of -1 means none. */
+    AudioStreamIndex?: number | null;
+    SubtitleStreamIndex?: number | null;
 }
 
 export interface DiscTitleResult {
@@ -56,6 +59,8 @@ export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promis
         items: [ isMainTitle ? item : { ...item, Chapters: [], Trickplay: null } ],
         mediaSourceId: title.MediaSourceId,
         startPositionTicks: title.StartPositionTicks,
+        audioStreamIndex: title.AudioStreamIndex,
+        subtitleStreamIndex: title.SubtitleStreamIndex,
         fullscreen: true
     });
 
