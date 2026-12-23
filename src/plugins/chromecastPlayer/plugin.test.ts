@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { playbackManager } from 'components/playback/playbackmanager';
-import ChromecastPlayer from 'plugins/chromecastPlayer/plugin';
 import Events from 'utils/events';
+
+import ChromecastPlayer from './plugin';
 
 vi.mock('components/alert', () => ({ default: vi.fn() }));
 vi.mock('components/playback/playbackmanager', () => ({
@@ -24,7 +25,7 @@ vi.mock('lib/jellyfin-apiclient', () => {
 vi.mock('lib/jellyfin-apiclient/utils/getItems', () => ({ getItems: vi.fn() }));
 vi.mock('scripts/settings/appSettings', () => ({ default: { get: () => '', maxChromecastBitrate: () => 0 } }));
 vi.mock('scripts/settings/userSettings', () => ({ getSubtitleAppearanceSettings: () => ({}) }));
-vi.mock('plugins/chromecastPlayer/castSenderApi', () => ({
+vi.mock('./castSenderApi', () => ({
     default: class {
         load() {
             return Promise.resolve();
