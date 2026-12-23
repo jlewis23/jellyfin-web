@@ -276,7 +276,8 @@ export class DvdMenuPlayer {
 
     /**
      * Plays a title.
-     * @returns What the disc shows after it, or null if the viewer moved on to something else.
+     * @returns What the disc shows after it, or null if the viewer moved on to something else or there is no menu to go
+     * back to.
      */
     private async playTitle(state: DvdMenuState): Promise<DvdMenuState | null> {
         const result = await playDiscTitle(this.item, state);
@@ -284,11 +285,13 @@ export class DvdMenuPlayer {
             return null;
         }
 
+        if (result.hasEnded) {
+            return this.load(() => this.post(`DvdMenus/${state.SessionId}/TitleEnded`));
+        }
+
         // Stopping early goes back to the menu, as a remote control's menu button does.
-        return this.load(() => (
-            result.hasEnded ?
-                this.post(`DvdMenus/${state.SessionId}/TitleEnded`) :
-                this.post(`DvdMenus/${state.SessionId}/Menu`, { positionTicks: result.positionTicks })
-        ));
+        const next = await this.load(() => this.post(`DvdMenus/${state.SessionId}/Menu`, { positionTicks: result.positionTicks }));
+        const hasMenu = next.Type !== 'Title' || next.MediaSourceId !== state.MediaSourceId;
+        return hasMenu ? next : null;
     }
 }

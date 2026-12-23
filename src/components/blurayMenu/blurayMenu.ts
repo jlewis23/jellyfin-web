@@ -60,6 +60,8 @@ export class BlurayMenuPlayer {
     private lastRequest: Promise<unknown> = Promise.resolve();
     private video?: BlurayMenuVideo;
     private hasStopped = false;
+    /** Whether there was a menu to see or to use since the last title. */
+    private hasShownMenu = false;
     private onUpdate?: () => void;
 
     constructor(item: BaseItemDto) {
@@ -98,7 +100,13 @@ export class BlurayMenuPlayer {
                     // Some menus can resume the title from there.
                     this.post('Menu', { positionTicks: result.positionTicks });
                 }
+
+                const lastTitle = title;
                 title = await this.showMenu();
+                if (!result.hasEnded && !this.hasShownMenu && title?.MediaSourceId === lastTitle.MediaSourceId) {
+                    // The disc has no menu to go back to.
+                    return;
+                }
             }
         } finally {
             loading.hide();
@@ -189,6 +197,7 @@ export class BlurayMenuPlayer {
         let shown: BlurayMenuVideo | undefined;
         let isClosing = false;
         let padTimer: ReturnType<typeof setTimeout> | undefined;
+        this.hasShownMenu = false;
 
         const dlg = dialogHelper.createDialog({
             size: 'fullscreen',
@@ -233,6 +242,7 @@ export class BlurayMenuPlayer {
 
         const press = (key: BlurayMenuKey) => {
             if (!isClosing) {
+                this.hasShownMenu = true;
                 this.post(`Keys/${key}`);
             }
         };
@@ -248,6 +258,7 @@ export class BlurayMenuPlayer {
                 close();
             } else if (this.video && this.video !== shown) {
                 shown = this.video;
+                this.hasShownMenu = true;
                 background.play(this.video).catch((err: unknown) => {
                     // The menu still works without its background.
                     console.error('[blurayMenu] failed to play the background', err);
