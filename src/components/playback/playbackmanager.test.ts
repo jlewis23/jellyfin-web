@@ -120,6 +120,31 @@ describe('PlaybackManager', () => {
         expect(player.play).not.toHaveBeenCalled();
     });
 
+    it('should let that player go on playing after it has replaced the music', async () => {
+        const stop = vi.fn(() => Promise.resolve());
+        const music = createPlayer({
+            name: 'music',
+            canPlayMediaType: (type: string) => type === 'Audio',
+            currentTime: () => 0,
+            duration: () => 1,
+            isMuted: () => false,
+            paused: () => false,
+            stop,
+            streamInfo: { item: { Id: 'song' }, mediaSource: { Id: 'song' } }
+        });
+        const playDiscTitle = vi.fn(() => Promise.resolve({ positionTicks: 40 }));
+        const playbackManager = createPlaybackManager(music, createNativePlayer({ playDiscTitle }));
+        vi.spyOn(console, 'debug').mockReturnValue(undefined);
+        playbackManager.setActivePlayer(music, { id: 'music' });
+
+        for (let i = 1; i <= 2; i++) {
+            expect(await playbackManager.play({ ...title })).toEqual({ positionTicks: 40 });
+            expect(playDiscTitle).toHaveBeenCalledTimes(i);
+        }
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(playbackManager.getCurrentPlayer()).toBeFalsy();
+    });
+
     it('should play everything else as before', async () => {
         const playDiscTitle = vi.fn();
         for (const player of [ createNativePlayer(), createNativePlayer({ playDiscTitle }) ]) {

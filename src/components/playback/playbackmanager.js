@@ -2754,6 +2754,12 @@ export class PlaybackManager {
                 };
 
                 if (player && !enableLocalPlaylistManagement(player)) {
+                    if (activePlayer && activePlayer !== player) {
+                        // The new player may not tell that it plays. The old one would stay the current player then, and break the next
+                        // playback, because it has already stopped.
+                        removeCurrentPlayer(activePlayer);
+                    }
+
                     return sendPlaybackListToPlayer(player, playOptions.items, deviceProfile, apiClient, mediaSourceId, options);
                 }
 
