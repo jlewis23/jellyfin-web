@@ -1,5 +1,6 @@
 import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
+import { isAxiosError } from 'axios';
 
 import { getItemApi, sendRequest } from 'components/discMenu/discMenuApi';
 import { playDiscTitle } from 'components/discMenu/discTitle';
@@ -17,6 +18,17 @@ import './dvdMenu.scss';
 
 /** How long to show a button as pressed, in milliseconds. */
 const PRESS_TIME = 200;
+
+/** How long to try to reach the server again, in milliseconds. */
+const RECONNECT_TIME = 30_000;
+const RECONNECT_INTERVAL = 1000;
+
+const wait = (time: number) => new Promise(resolve => {
+    setTimeout(resolve, time);
+});
+
+/** Checks whether a request failed because the server couldn't be reached. A proxy may say so in its place. */
+const isUnreachable = (err: unknown) => isAxiosError(err) && (!err.response || err.response.status > 501);
 
 const DIRECTION_KEYS: Record<string, DvdMenuDirection> = {
     ArrowUp: 'up',
@@ -52,7 +64,7 @@ export class DvdMenuPlayer {
         let state: DvdMenuState | null | undefined = this.firstState;
         // The viewer can also leave while the server works out what comes after a title.
         while (state && state.Type !== 'Stopped' && !hasMovedOn()) {
-            state = state.Type === 'Menu' ? await this.showMenu(state) : await this.playTitle(state);
+            state = state.Type === 'Menu' ? await this.showMenu(state) : await this.playTitle(state, hasMovedOn);
         }
     }
 
@@ -70,6 +82,32 @@ export class DvdMenuPlayer {
         const state = await sendRequest<DvdMenuState>(this.api, 'POST', path, query);
         this.sessionId = state.SessionId;
         return state;
+    }
+
+    /**
+     * Has the disc go on. The network may be gone for a while, for example when the device wakes up.
+     * @param state What the disc shows.
+     * @param path What has happened to that.
+     * @param hasLeft Tells whether the viewer has stopped waiting.
+     * @param query More about what has happened.
+     * @returns What the disc shows next, or null if the viewer has left.
+     */
+    private async goOn(state: DvdMenuState, path: string, hasLeft: () => boolean, query?: Record<string, unknown>): Promise<DvdMenuState | null> {
+        const startTime = Date.now();
+        while (!hasLeft()) {
+            try {
+                return await this.post(`DvdMenus/${state.SessionId}/${path}`, { ...query, number: state.Number });
+            } catch (err) {
+                if (!isUnreachable(err) || Date.now() - startTime > RECONNECT_TIME) {
+                    throw err;
+                }
+                console.warn('[dvdMenu] request failed', path, err);
+            }
+
+            await wait(RECONNECT_INTERVAL);
+        }
+
+        return null;
     }
 
     private async load<T>(action: () => Promise<T>): Promise<T> {
@@ -138,13 +176,11 @@ export class DvdMenuPlayer {
             overlay.src = this.getPictureUrl(state, 'Overlay', { button: number, pressed: true });
             try {
                 const [ next ] = await Promise.all([
-                    this.post(`DvdMenus/${state.SessionId}/Buttons/${number}`),
-                    new Promise(resolve => {
-                        setTimeout(resolve, PRESS_TIME);
-                    })
+                    this.goOn(state, `Buttons/${number}`, () => dialog.isClosing),
+                    wait(PRESS_TIME)
                 ]);
 
-                if (dialog.isClosing) {
+                if (!next || dialog.isClosing) {
                     // The viewer closed the menu before the answer came.
                     return;
                 }
@@ -274,22 +310,24 @@ export class DvdMenuPlayer {
 
     /**
      * Plays a title.
+     * @param state The title.
+     * @param hasMovedOn Tells whether the viewer has moved on to something else.
      * @returns What the disc shows after it, or null if the viewer moved on to something else or there is no menu to go
      * back to.
      */
-    private async playTitle(state: DvdMenuState): Promise<DvdMenuState | null> {
+    private async playTitle(state: DvdMenuState, hasMovedOn: () => boolean): Promise<DvdMenuState | null> {
         const result = await playDiscTitle(this.item, state);
         if (!result) {
             return null;
         }
 
         if (result.hasEnded) {
-            return this.load(() => this.post(`DvdMenus/${state.SessionId}/TitleEnded`));
+            return this.load(() => this.goOn(state, 'TitleEnded', hasMovedOn));
         }
 
         // Stopping early goes back to the menu, as a remote control's menu button does.
-        const next = await this.load(() => this.post(`DvdMenus/${state.SessionId}/Menu`, { positionTicks: result.positionTicks }));
-        const hasMenu = next.Type !== 'Title' || next.MediaSourceId !== state.MediaSourceId;
+        const next = await this.load(() => this.goOn(state, 'Menu', hasMovedOn, { positionTicks: result.positionTicks }));
+        const hasMenu = next?.Type !== 'Title' || next.MediaSourceId !== state.MediaSourceId;
         return hasMenu ? next : null;
     }
 }

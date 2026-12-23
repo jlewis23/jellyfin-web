@@ -16,6 +16,7 @@ const button = (up: number, down: number, left: number, right: number) => ({
 
 const menu: DvdMenuState = {
     SessionId: 'session',
+    Number: 1,
     Type: 'Menu',
     Width: 720,
     Height: 480,
