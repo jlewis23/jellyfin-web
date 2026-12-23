@@ -30,6 +30,9 @@ const MAX_SILENCE = 40_000;
 const RECONNECT_TIME = 30_000;
 const RECONNECT_INTERVAL = 1000;
 
+/** How often to try after that while a title plays, in milliseconds. The server keeps the menu for hours then. */
+const TITLE_RECONNECT_INTERVAL = 5000;
+
 /** A transparent picture. Without one, Android apps show a large placeholder until a video starts. */
 const EMPTY_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -58,6 +61,8 @@ export class BlurayMenuPlayer {
     private readonly api: Api;
     private readonly canvas = document.createElement('canvas');
     private connection?: AbortController;
+    /** When the connection was lost, or since when the viewer has been waiting for it. */
+    private lostTime?: number;
     private sessionId?: string;
     private lastRequest: Promise<unknown> = Promise.resolve();
     private video?: BlurayMenuVideo;
@@ -180,19 +185,20 @@ export class BlurayMenuPlayer {
 
     /** Keeps up with what the menu shows, also while a title plays. */
     private async receiveUpdates() {
-        let lostTime: number | undefined;
         while (!this.hasStopped) {
             const hasMenuEnded = await this.receiveUntilLost(() => {
-                lostTime = undefined;
+                this.lostTime = undefined;
             });
 
-            lostTime ??= Date.now();
-            if (hasMenuEnded || Date.now() - lostTime > RECONNECT_TIME) {
+            this.lostTime ??= Date.now();
+            const isLostForLong = Date.now() - this.lostTime > RECONNECT_TIME;
+            if (hasMenuEnded || (isLostForLong && this.onUpdate)) {
                 break;
             }
 
-            // The menu stays open for a while, so a short network failure does no harm.
-            await wait(RECONNECT_INTERVAL);
+            // The menu stays open for a while, so a short network failure does no harm. Neither does a long one during
+            // a title, such as while the device sleeps.
+            await wait(isLostForLong ? TITLE_RECONNECT_INTERVAL : RECONNECT_INTERVAL);
         }
 
         this.stop();
@@ -299,6 +305,8 @@ export class BlurayMenuPlayer {
         let shown: BlurayMenuVideo | undefined;
         let padTimer: ReturnType<typeof setTimeout> | undefined;
         this.hasShownMenu = false;
+        // If the connection was lost during a title, the viewer only starts to wait for it now.
+        this.lostTime &&= Date.now();
 
         const dialog = new MenuDialog('blurayMenu', `
             <div class="blurayMenu-screen" tabindex="-1">

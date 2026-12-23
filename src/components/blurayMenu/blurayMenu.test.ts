@@ -4,7 +4,7 @@ import { AxiosError, type AxiosResponse } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import dialogHelper from 'components/dialogHelper/dialogHelper';
-import { playDiscTitle } from 'components/discMenu/discTitle';
+import { type DiscTitleResult, playDiscTitle } from 'components/discMenu/discTitle';
 import { markPlace } from 'components/discMenu/viewer';
 import toast from 'components/toast/toast';
 
@@ -323,6 +323,45 @@ describe('BlurayMenuPlayer', () => {
         await vi.advanceTimersByTimeAsync(5000);
         expect(toast).toHaveBeenCalledExactlyOnceWith('ErrorDefault');
         expect(onEnd).toHaveBeenCalled();
+    });
+
+    describe('without a connection during a title', () => {
+        let onEnd: ReturnType<typeof vi.fn>;
+        let endTitle: (result: DiscTitleResult) => void;
+
+        beforeEach(async () => {
+            vi.mocked(playDiscTitle).mockReturnValueOnce(new Promise(resolve => {
+                endTitle = resolve;
+            }));
+            onEnd = await open(movie);
+            server.isReachable = false;
+            server.disconnect();
+            await vi.advanceTimersByTimeAsync(3_600_000);
+        });
+
+        it('should still have the menu once the device is back', async () => {
+            server.isReachable = true;
+            await vi.advanceTimersByTimeAsync(5000);
+            expect(server.connections).toBe(2);
+
+            endTitle({ hasEnded: false, positionTicks: 5 });
+            server.showVideo(menu);
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(playBackground).toHaveBeenCalledTimes(1);
+            expect(toast).not.toHaveBeenCalled();
+            expect(onEnd).not.toHaveBeenCalled();
+        });
+
+        it('should wait for the server as long as in any menu once the title is over', async () => {
+            endTitle({ hasEnded: true, positionTicks: 9 });
+            await vi.advanceTimersByTimeAsync(29_000);
+            expect(onEnd).not.toHaveBeenCalled();
+
+            await vi.advanceTimersByTimeAsync(8000);
+            expect(toast).toHaveBeenCalledExactlyOnceWith('ErrorDefault');
+            expect(onEnd).toHaveBeenCalled();
+        });
     });
 
     it('should tell about a video that can\'t be shown, and stay open', async () => {
