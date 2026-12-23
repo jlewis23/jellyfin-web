@@ -21,10 +21,8 @@ vi.mock('@jellyfin/sdk/lib/utils/api/media-info-api', () => ({
 vi.mock('@jellyfin/sdk/lib/utils/api/system-api', () => ({
     getSystemApi: () => ({ getEndpointInfo: () => Promise.resolve({ data: { IsInNetwork: true } }) })
 }));
-vi.mock('components/htmlMediaHelper', () => ({ enableHlsJsPlayer: () => true, getSavedVolume: () => 1 }));
-vi.mock('components/loading/loading', () => ({ default: { hide: vi.fn() } }));
-vi.mock('hls.js/dist/hls.js', () => ({
-    default: class {
+vi.mock('components/htmlMediaHelper', () => {
+    class HlsPlayer {
         static readonly Events = { ERROR: 'hlsError' };
         static readonly ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
         readonly startLoad = vi.fn();
@@ -42,7 +40,10 @@ vi.mock('hls.js/dist/hls.js', () => ({
             this.fail = (type, fatal) => listener('hlsError', { type, fatal, details: 'details' });
         }
     }
-}));
+
+    return { enableHlsJsPlayer: () => true, getSavedVolume: () => 1, requireHlsPlayer: () => Promise.resolve(HlsPlayer) };
+});
+vi.mock('components/loading/loading', () => ({ default: { hide: vi.fn() } }));
 vi.mock('lib/jellyfin-apiclient', () => ({ ServerConnections: {} }));
 vi.mock('scripts/settings/appSettings', () => ({
     default: { enableAutomaticBitrateDetection: () => false, maxStreamingBitrate: () => 1 }

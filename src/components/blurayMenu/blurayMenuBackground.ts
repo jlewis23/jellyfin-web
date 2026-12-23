@@ -9,7 +9,7 @@ import { getSystemApi } from '@jellyfin/sdk/lib/utils/api/system-api';
 import type Hls from 'hls.js';
 
 import { sendRequest } from 'components/discMenu/discMenuApi';
-import { enableHlsJsPlayer, getSavedVolume } from 'components/htmlMediaHelper';
+import { enableHlsJsPlayer, getSavedVolume, requireHlsPlayer } from 'components/htmlMediaHelper';
 import loading from 'components/loading/loading';
 import appSettings from 'scripts/settings/appSettings';
 import { detectBitrate } from 'utils/bitrateTest';
@@ -101,7 +101,7 @@ export class BlurayMenuBackground {
             throw new Error(`The server can't play media source ${video.MediaSourceId}`);
         }
 
-        const { default: HlsPlayer } = await import('hls.js/dist/hls.js');
+        const HlsPlayer = await requireHlsPlayer();
         if (this.video !== video) {
             // The menu went on to another one meanwhile.
             return;
