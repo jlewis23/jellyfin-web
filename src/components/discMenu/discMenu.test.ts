@@ -7,10 +7,12 @@ import toast from 'components/toast/toast';
 import shell from 'scripts/shell';
 
 import { hasDiscMenu, returnToDiscMenu, showDiscMenu } from './discMenu';
-import { getRemotePlayer } from './discTitle';
+import { getRemotePlayer, markPlace } from './viewer';
 
-const { run, request, remotes, openRemote } = vi.hoisted(() => ({
-    run: vi.fn(),
+const { openMenu, runMenu, closeMenu, request, remotes, openRemote } = vi.hoisted(() => ({
+    openMenu: vi.fn(),
+    runMenu: vi.fn(),
+    closeMenu: vi.fn(),
     request: vi.fn(),
     remotes: [] as { end: () => void, followTitle: Mock, isActive: boolean }[],
     openRemote: vi.fn()
@@ -18,13 +20,17 @@ const { run, request, remotes, openRemote } = vi.hoisted(() => ({
 
 vi.mock('components/blurayMenu/blurayMenu', () => ({
     BlurayMenuPlayer: class {
-        run = run;
+        open = openMenu;
+        run = runMenu;
+        close = closeMenu;
     },
     isBlurayMenuSupported: vi.fn()
 }));
 vi.mock('components/dvdMenu/dvdMenu', () => ({
     DvdMenuPlayer: class {
-        run = run;
+        open = openMenu;
+        run = runMenu;
+        close = closeMenu;
     }
 }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
@@ -45,7 +51,7 @@ vi.mock('./discMenuRemote', () => ({
         }
     }
 }));
-vi.mock('./discTitle', () => ({ getRemotePlayer: vi.fn() }));
+vi.mock('./viewer', () => ({ getRemotePlayer: vi.fn(), markPlace: vi.fn() }));
 
 describe('hasDiscMenu', () => {
     const dvd = { VideoType: 'Iso', IsoType: 'Dvd' } as BaseItemDto;
@@ -106,17 +112,42 @@ describe('hasDiscMenu', () => {
 });
 
 describe('showDiscMenu', () => {
-    const disc = { IsoType: 'BluRay' } as BaseItemDto;
+    const disc = { Id: 'disc', IsoType: 'BluRay' } as BaseItemDto;
+    const otherDisc = { Id: 'other', IsoType: 'Dvd' } as BaseItemDto;
     const createError = (status: number) => new AxiosError('failed', undefined, undefined, undefined, { status } as AxiosResponse);
 
+    /** Lets the server take its time to open a disc. */
+    const openSlowly = () => {
+        let finish: () => void;
+        openMenu.mockReturnValueOnce(new Promise<void>(resolve => {
+            finish = resolve;
+        }));
+        return () => finish();
+    };
+
+    /** Records what happens to the rest of the app, and when. */
+    const recordSteps = () => {
+        const steps: string[] = [];
+        const record = (mock: unknown, step: string) => {
+            vi.mocked(mock as () => void).mockImplementation(() => {
+                steps.push(step);
+            });
+        };
+        record(openMenu, 'open');
+        record(runMenu, 'run');
+        record(closeMenu, 'close');
+        record(shell.enableFullscreen, 'fullscreen');
+        record(shell.disableFullscreen, 'normal');
+        return steps;
+    };
+
     beforeEach(() => {
-        run.mockReset();
-        openRemote.mockReset();
+        for (const mock of [ openMenu, runMenu, closeMenu, openRemote, toast, shell.enableFullscreen, shell.disableFullscreen ]) {
+            vi.mocked(mock).mockReset();
+        }
         remotes.length = 0;
         vi.mocked(getRemotePlayer).mockReturnValue(undefined);
-        vi.mocked(toast).mockReset();
-        vi.mocked(shell.enableFullscreen).mockReset();
-        vi.mocked(shell.disableFullscreen).mockReset();
+        vi.mocked(markPlace).mockReset().mockReturnValue(() => false);
     });
 
     it.each([
@@ -124,52 +155,81 @@ describe('showDiscMenu', () => {
         [ createError(404), 'ErrorDefault' ],
         [ new Error('failed'), 'ErrorDefault' ]
     ])('should tell why the menu can\'t open', async (error, text) => {
-        run.mockRejectedValue(error);
+        openMenu.mockRejectedValue(error);
         await showDiscMenu(disc);
 
         expect(toast).toHaveBeenCalledWith(text);
+        expect(runMenu).not.toHaveBeenCalled();
+        expect(shell.enableFullscreen).not.toHaveBeenCalled();
     });
 
     it('should open one menu at a time, also after a failure', async () => {
-        run.mockRejectedValueOnce(new Error('failed'));
+        runMenu.mockRejectedValueOnce(new Error('failed'));
         await showDiscMenu(disc);
 
         let close: () => void;
-        run.mockReturnValue(new Promise<void>(resolve => {
+        runMenu.mockReturnValue(new Promise<void>(resolve => {
             close = resolve;
         }));
         const shown = showDiscMenu(disc);
         await showDiscMenu(disc);
-        expect(run).toHaveBeenCalledTimes(2);
+        expect(runMenu).toHaveBeenCalledTimes(2);
 
         close!();
         await shown;
         await showDiscMenu(disc);
-        expect(run).toHaveBeenCalledTimes(3);
+        expect(runMenu).toHaveBeenCalledTimes(3);
     });
 
-    it('should fill the screen for as long as the menu is open', async () => {
-        const steps: string[] = [];
-        vi.mocked(shell.enableFullscreen).mockImplementation(() => {
-            steps.push('fullscreen');
-        });
-        vi.mocked(shell.disableFullscreen).mockImplementation(() => {
-            steps.push('normal');
-        });
-        run.mockImplementation(async () => {
-            steps.push('open');
-            await Promise.resolve();
-            steps.push('closed');
-        });
-        await showDiscMenu(disc);
+    it.each([ disc, otherDisc ])('should fill the screen for as long as the menu is open', async item => {
+        const steps = recordSteps();
+        await showDiscMenu(item);
 
-        expect(steps).toEqual([ 'fullscreen', 'open', 'closed', 'normal' ]);
+        expect(steps).toEqual([ 'open', 'fullscreen', 'run', 'normal', 'close' ]);
     });
 
-    it('should leave fullscreen after a failure', async () => {
-        run.mockRejectedValue(new Error('failed'));
+    it('should leave fullscreen and close the disc after a failure', async () => {
+        const steps = recordSteps();
+        runMenu.mockRejectedValue(new Error('failed'));
         await showDiscMenu(disc);
-        expect(shell.disableFullscreen).toHaveBeenCalledTimes(1);
+
+        expect(steps.slice(-2)).toEqual([ 'normal', 'close' ]);
+        expect(toast).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not show a menu that opens after the viewer has moved on', async () => {
+        const steps = recordSteps();
+        let hasMovedOn = false;
+        vi.mocked(markPlace).mockReturnValue(() => hasMovedOn);
+        const finish = openSlowly();
+        const shown = showDiscMenu(disc);
+        hasMovedOn = true;
+        finish();
+        await shown;
+
+        expect(steps).toEqual([ 'close' ]);
+        expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('should open another disc while one that the viewer has left still takes its time', async () => {
+        vi.mocked(markPlace).mockReturnValueOnce(() => true);
+        const finish = openSlowly();
+        const left = showDiscMenu(disc);
+
+        let closeOther: () => void;
+        runMenu.mockReturnValue(new Promise<void>(resolve => {
+            closeOther = resolve;
+        }));
+        const shown = showDiscMenu(otherDisc);
+        finish();
+        await left;
+        expect(runMenu).toHaveBeenCalledTimes(1);
+
+        // This one is still open.
+        await showDiscMenu(otherDisc);
+        expect(openMenu).toHaveBeenCalledTimes(2);
+        closeOther!();
+        await shown;
     });
 
     it('should show the menu on the active device only', async () => {
@@ -179,7 +239,7 @@ describe('showDiscMenu', () => {
 
         expect(remotes).toEqual([ expect.objectContaining({ item: disc, player }) ]);
         expect(openRemote).toHaveBeenCalledTimes(1);
-        expect(run).not.toHaveBeenCalled();
+        expect(runMenu).not.toHaveBeenCalled();
         expect(shell.enableFullscreen).not.toHaveBeenCalled();
     });
 
@@ -203,7 +263,7 @@ describe('showDiscMenu', () => {
 });
 
 describe('returnToDiscMenu', () => {
-    const disc = {} as BaseItemDto;
+    const disc = { Id: 'disc' } as BaseItemDto;
     const player = { stop: vi.fn() };
 
     beforeEach(async () => {

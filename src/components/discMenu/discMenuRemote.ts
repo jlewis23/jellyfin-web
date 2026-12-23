@@ -1,6 +1,5 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
 import escapeHtml from 'escape-html';
-import { history } from 'RootAppRouter';
 
 import { PlaybackManagerEvent } from 'apps/legacy/features/playback/constants/playbackManagerEvent';
 import loading from 'components/loading/loading';
@@ -13,6 +12,7 @@ import Events, { type Event } from 'utils/events';
 import { waitForDialogs } from './discTitle';
 import { MenuDialog } from './menuDialog';
 import { getMenuButtonsHtml, listenToMenuKeys, type MenuKey } from './menuKeys';
+import { getPage } from './viewer';
 
 import './discMenuRemote.scss';
 
@@ -60,8 +60,6 @@ async function waitUntil(isMet: () => boolean) {
         await wait(50);
     }
 }
-
-const getPage = () => history.location.pathname + history.location.search;
 
 /**
  * The remote control for a disc's menu on a TV.

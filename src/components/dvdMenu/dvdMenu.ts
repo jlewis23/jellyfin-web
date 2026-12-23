@@ -4,6 +4,7 @@ import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base
 import { getItemApi, sendRequest } from 'components/discMenu/discMenuApi';
 import { playDiscTitle } from 'components/discMenu/discTitle';
 import { MenuDialog } from 'components/discMenu/menuDialog';
+import { markPlace } from 'components/discMenu/viewer';
 import loading from 'components/loading/loading';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
@@ -29,23 +30,39 @@ export class DvdMenuPlayer {
     private readonly item: BaseItemDto;
     private readonly api: Api;
     private sessionId?: string;
+    /** What the disc shows first. */
+    private firstState?: DvdMenuState;
 
     constructor(item: BaseItemDto) {
         this.item = item;
         this.api = getItemApi(item);
     }
 
+    /** Asks the server to open the disc. */
+    async open() {
+        this.firstState = await this.load(() => this.post(`Videos/${this.item.Id}/DvdMenu`, {
+            skipToMenu: true,
+            language: globalize.getCurrentLocale()
+        }));
+    }
+
+    /** Shows what is on the disc, until the viewer closes a menu or moves on to something else. */
     async run() {
-        try {
-            let state: DvdMenuState | null = await this.load(() => this.post(`Videos/${this.item.Id}/DvdMenu`, {
-                skipToMenu: true,
-                language: globalize.getCurrentLocale()
-            }));
-            while (state && state.Type !== 'Stopped') {
-                state = state.Type === 'Menu' ? await this.showMenu(state) : await this.playTitle(state);
-            }
-        } finally {
-            this.eject();
+        const hasMovedOn = markPlace();
+        let state: DvdMenuState | null | undefined = this.firstState;
+        // The viewer can also leave while the server works out what comes after a title.
+        while (state && state.Type !== 'Stopped' && !hasMovedOn()) {
+            state = state.Type === 'Menu' ? await this.showMenu(state) : await this.playTitle(state);
+        }
+    }
+
+    /** Tells the server that the disc isn't needed anymore. */
+    close() {
+        if (this.sessionId) {
+            sendRequest(this.api, 'DELETE', `DvdMenus/${this.sessionId}`).catch((err: unknown) => {
+                // The server forgets old sessions by itself.
+                console.debug('[dvdMenu] failed to end the session', err);
+            });
         }
     }
 
@@ -61,15 +78,6 @@ export class DvdMenuPlayer {
             return await action();
         } finally {
             loading.hide();
-        }
-    }
-
-    private eject() {
-        if (this.sessionId) {
-            sendRequest(this.api, 'DELETE', `DvdMenus/${this.sessionId}`).catch((err: unknown) => {
-                // The server forgets old sessions by itself.
-                console.debug('[dvdMenu] failed to end the session', err);
-            });
         }
     }
 

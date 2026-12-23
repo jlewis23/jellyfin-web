@@ -9,13 +9,14 @@ import shell from 'scripts/shell';
 
 import { getItemApi, sendRequest } from './discMenuApi';
 import { DiscMenuRemote } from './discMenuRemote';
-import { getRemotePlayer } from './discTitle';
+import { getRemotePlayer, markPlace } from './viewer';
 
-let isOpen = false;
+/** The disc whose menu is open on this device, or about to open somewhere. */
+let openDisc: BaseItemDto | undefined;
 let remote: DiscMenuRemote | undefined;
 
 /**
- * Checks whether an item is a disc image whose menus can be shown on the device that plays videos now.
+ * Checks whether an item is a disc image whose menus the viewer can use now, on the device that plays videos.
  * @param item The item.
  * @returns _true_ if it is.
  */
@@ -46,14 +47,29 @@ export async function hasDiscMenu(item: BaseItemDto): Promise<boolean> {
     }
 }
 
-/** Shows the menus on this device. */
-async function showMenuHere(item: BaseItemDto) {
+/** Runs a disc's menu in place of whatever else this device shows. */
+async function takeOver(menu: BlurayMenuPlayer | DvdMenuPlayer) {
     // On phones the menus fill the screen, as videos do.
     shell.enableFullscreen();
     try {
-        await (item.IsoType === 'BluRay' ? new BlurayMenuPlayer(item) : new DvdMenuPlayer(item)).run();
+        await menu.run();
     } finally {
         shell.disableFullscreen();
+    }
+}
+
+/** Shows the menus on this device. */
+async function showMenuHere(item: BaseItemDto) {
+    const menu = item.IsoType === 'BluRay' ? new BlurayMenuPlayer(item) : new DvdMenuPlayer(item);
+    const hasMovedOn = markPlace();
+    try {
+        // This takes a while if the disc's drive has to wake up first, for example.
+        await menu.open();
+        if (!hasMovedOn()) {
+            await takeOver(menu);
+        }
+    } finally {
+        menu.close();
     }
 }
 
@@ -62,11 +78,12 @@ async function showMenuHere(item: BaseItemDto) {
  * @param item The item.
  */
 export async function showDiscMenu(item: BaseItemDto) {
-    if (isOpen) {
+    // The viewer may press the button twice. They may also open another disc while the first one still takes its time.
+    if (openDisc && openDisc.Id === item.Id) {
         return;
     }
 
-    isOpen = true;
+    openDisc = item;
     try {
         const remotePlayer = getRemotePlayer();
         if (remotePlayer) {
@@ -83,7 +100,9 @@ export async function showDiscMenu(item: BaseItemDto) {
         const isServerBusy = isAxiosError(err) && err.response?.status === 503;
         toast(globalize.translate(isServerBusy ? 'DiscMenuServerBusy' : 'ErrorDefault'));
     } finally {
-        isOpen = false;
+        if (openDisc === item) {
+            openDisc = undefined;
+        }
     }
 }
 

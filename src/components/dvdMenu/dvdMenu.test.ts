@@ -2,6 +2,7 @@ import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { playDiscTitle } from 'components/discMenu/discTitle';
+import { markPlace } from 'components/discMenu/viewer';
 import toast from 'components/toast/toast';
 
 import { DvdMenuPlayer } from './dvdMenu';
@@ -22,6 +23,7 @@ vi.mock('components/dialogHelper/dialogHelper', () => ({
     }
 }));
 vi.mock('components/discMenu/discTitle', () => ({ playDiscTitle: vi.fn() }));
+vi.mock('components/discMenu/viewer', () => ({ markPlace: vi.fn() }));
 vi.mock('components/loading/loading', () => ({ default: { show: vi.fn(), hide: vi.fn() } }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
 vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
@@ -62,10 +64,13 @@ describe('DvdMenuPlayer', () => {
     /** The answers to come. A function makes one later. */
     let answers: unknown[];
 
-    /** Runs a disc that answers each request with the next of these states. */
+    /** Runs a disc that answers each request with the next of these states, as showDiscMenu does. */
     const run = async (...states: unknown[]) => {
         answers = states;
-        await new DvdMenuPlayer({ Id: 'item' } as BaseItemDto).run();
+        const player = new DvdMenuPlayer({ Id: 'item' } as BaseItemDto);
+        await player.open();
+        await player.run();
+        player.close();
     };
 
     /** Opens the menu and lets it run by itself. */
@@ -91,6 +96,7 @@ describe('DvdMenuPlayer', () => {
         document.body.innerHTML = '';
         vi.mocked(playDiscTitle).mockReset();
         vi.mocked(toast).mockReset();
+        vi.mocked(markPlace).mockReset().mockReturnValue(() => false);
         request.mockReset().mockImplementation(async ({ method }: { method: string }) => {
             const answer = method === 'POST' ? answers.shift() : undefined;
             return { data: typeof answer === 'function' ? await answer() : answer };
@@ -214,5 +220,20 @@ describe('DvdMenuPlayer', () => {
             expect(closeDialog).toHaveBeenCalledTimes(1);
             expect(onEnd).toHaveBeenCalled();
         });
+    });
+
+    it('should not open the menu again if the viewer has moved on after a title', async () => {
+        let hasMovedOn = false;
+        vi.mocked(markPlace).mockReturnValue(() => hasMovedOn);
+        vi.mocked(playDiscTitle).mockResolvedValue({ hasEnded: true, positionTicks: 9 });
+        const onEnd = await open(createTitle('movie'), () => {
+            hasMovedOn = true;
+            return menu;
+        });
+        await settle();
+
+        expect(getMenu()).toBeNull();
+        expect(onEnd).toHaveBeenCalled();
+        expect(getUrls('DELETE')).toHaveLength(1);
     });
 });

@@ -7,6 +7,7 @@ import { getItemApi, sendRequest } from 'components/discMenu/discMenuApi';
 import { playDiscTitle } from 'components/discMenu/discTitle';
 import { MenuDialog } from 'components/discMenu/menuDialog';
 import { getMenuButtonsHtml, listenToMenuKeys, type MenuKey } from 'components/discMenu/menuKeys';
+import { markPlace } from 'components/discMenu/viewer';
 import loading from 'components/loading/loading';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
@@ -76,44 +77,61 @@ export class BlurayMenuPlayer {
         this.canvas.className = 'blurayMenu-picture';
     }
 
-    async run() {
+    /** Asks the server to open the disc. */
+    async open() {
+        loading.show();
         try {
-            loading.show();
             const session = await sendRequest<{ SessionId: string }>(this.api, 'POST', `Videos/${this.item.Id}/BlurayMenu`, {
                 language: globalize.getCurrentLocale()
             });
             this.sessionId = session.SessionId;
-            void this.receiveUpdates();
-
-            let title = await this.showMenu();
-            while (title) {
-                const result = await playDiscTitle(this.item, title);
-                if (!result) {
-                    return;
-                }
-
-                // Otherwise the disc went on by itself.
-                if (this.video === title) {
-                    this.video = undefined;
-                    if (result.hasEnded) {
-                        this.post('TitleEnded', { number: title.Number }, true);
-                    } else {
-                        // Stopping early goes back to the menu, as a remote control's menu button does. Some menus can
-                        // resume the title from there.
-                        this.post('Menu', { number: title.Number, positionTicks: result.positionTicks }, true);
-                    }
-                }
-
-                const lastTitle = title;
-                title = await this.showMenu();
-                if (!result.hasEnded && !this.hasShownMenu && title?.MediaSourceId === lastTitle.MediaSourceId) {
-                    // The disc has no menu to go back to.
-                    return;
-                }
-            }
         } finally {
             loading.hide();
-            this.close();
+        }
+    }
+
+    /** Shows what is on the disc, until the viewer closes a menu or moves on to something else. */
+    async run() {
+        const hasMovedOn = markPlace();
+        void this.receiveUpdates();
+
+        let title = await this.showMenu();
+        while (title && !hasMovedOn()) {
+            const result = await playDiscTitle(this.item, title);
+            if (!result) {
+                return;
+            }
+
+            // Otherwise the disc went on by itself.
+            if (this.video === title) {
+                this.video = undefined;
+                if (result.hasEnded) {
+                    this.post('TitleEnded', { number: title.Number }, true);
+                } else {
+                    // Stopping early goes back to the menu, as a remote control's menu button does. Some menus can
+                    // resume the title from there.
+                    this.post('Menu', { number: title.Number, positionTicks: result.positionTicks }, true);
+                }
+            }
+
+            const lastTitle = title;
+            title = await this.showMenu();
+            if (!result.hasEnded && !this.hasShownMenu && title?.MediaSourceId === lastTitle.MediaSourceId) {
+                // The disc has no menu to go back to.
+                return;
+            }
+        }
+    }
+
+    /** Tells the server that the disc isn't needed anymore. */
+    close() {
+        this.hasStopped = true;
+        this.connection?.abort();
+        if (this.sessionId) {
+            sendRequest(this.api, 'DELETE', `BlurayMenus/${this.sessionId}`).catch((err: unknown) => {
+                // The server ends menus that nobody watches by itself.
+                console.debug('[blurayMenu] failed to end the menu', err);
+            });
         }
     }
 
@@ -144,17 +162,6 @@ export class BlurayMenuPlayer {
             }
 
             await wait(RECONNECT_INTERVAL);
-        }
-    }
-
-    private close() {
-        this.hasStopped = true;
-        this.connection?.abort();
-        if (this.sessionId) {
-            sendRequest(this.api, 'DELETE', `BlurayMenus/${this.sessionId}`).catch((err: unknown) => {
-                // The server ends menus that nobody watches by itself.
-                console.debug('[blurayMenu] failed to end the menu', err);
-            });
         }
     }
 

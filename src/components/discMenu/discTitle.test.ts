@@ -46,6 +46,7 @@ describe('playDiscTitle', () => {
 
     beforeEach(() => {
         document.body.innerHTML = '';
+        Object.assign(history.location, { pathname: '/details', search: '?id=disc' });
         vi.mocked(shell.enableFullscreen).mockReset();
     });
 
@@ -134,11 +135,29 @@ describe('playDiscTitle', () => {
         expect(await playDiscTitle(item, title)).toBeNull();
     });
 
+    it('should not go back to the menu from another page', async () => {
+        const result = await play(() => {
+            start();
+            history.location.search = '?id=other';
+            stop(40);
+        });
+        expect(result).toBeNull();
+    });
+
+    it('should go back to a page that shows the disc as another version of an item', async () => {
+        history.location.search = '?id=item';
+        const result = await play(() => {
+            start();
+            stop(40);
+        });
+        expect(result?.positionTicks).toBe(40 * SECOND);
+    });
+
     it('should fill the screen again before the page is back', async () => {
         const onReturn = vi.fn();
-        history.location.pathname = '/video';
         const result = play(() => {
             expect(shell.enableFullscreen).not.toHaveBeenCalled();
+            history.location.pathname = '/video';
             start();
             stop(40);
         }).then(onReturn);

@@ -1,5 +1,4 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
-import { history } from 'RootAppRouter';
 
 import { PlaybackManagerEvent } from 'apps/legacy/features/playback/constants/playbackManagerEvent';
 import { playbackManager } from 'components/playback/playbackmanager';
@@ -9,6 +8,7 @@ import Events, { type Event } from 'utils/events';
 
 import { hasTitleEnded } from './hasTitleEnded';
 import { PlayerPageWatcher } from './playerPage';
+import { markPlace } from './viewer';
 
 /** A title that a disc's menu starts, such as the movie. */
 export interface DiscTitle {
@@ -30,15 +30,6 @@ export interface DiscTitleResult {
 interface PlaybackStopInfo {
     state?: { PlayState?: { PositionTicks?: number | null } };
     nextItem?: BaseItemDto | null;
-}
-
-/**
- * Gets the player on another device, such as a TV, if the viewer has chosen one.
- * @returns The player, or undefined if videos play on this device.
- */
-export function getRemotePlayer() {
-    const player = playbackManager.getCurrentPlayer();
-    return player && !player.isLocalPlayer ? player : undefined;
 }
 
 /**
@@ -113,6 +104,7 @@ export async function waitForDialogs() {
  */
 export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promise<DiscTitleResult | null> {
     const isMainTitle = title.MediaSourceId === item.Id;
+    const hasMovedOn = markPlace();
     const playerPage = new PlayerPageWatcher();
     let stopInfo: PlaybackStopInfo | null;
 
@@ -138,9 +130,7 @@ export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promis
         playerPage.stop();
     }
 
-    const openItemId = new URLSearchParams(history.location.search).get('id') ?? undefined;
-    // The viewer may also have moved the title to another device.
-    if (stopInfo?.nextItem || openItemId !== item.Id || getRemotePlayer()) {
+    if (stopInfo?.nextItem || hasMovedOn()) {
         return null;
     }
 

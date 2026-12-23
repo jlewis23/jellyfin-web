@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import dialogHelper from 'components/dialogHelper/dialogHelper';
 import { playDiscTitle } from 'components/discMenu/discTitle';
+import { markPlace } from 'components/discMenu/viewer';
 import toast from 'components/toast/toast';
 
 import { BlurayMenuPlayer } from './blurayMenu';
@@ -33,6 +34,7 @@ vi.mock('components/dialogHelper/dialogHelper', () => ({
     }
 }));
 vi.mock('components/discMenu/discTitle', () => ({ playDiscTitle: vi.fn() }));
+vi.mock('components/discMenu/viewer', () => ({ markPlace: vi.fn() }));
 vi.mock('components/loading/loading', () => ({ default: { show: vi.fn(), hide: vi.fn() } }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
 vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
@@ -133,6 +135,14 @@ describe('BlurayMenuPlayer', () => {
     const decode = vi.fn();
     let server: FakeServer;
 
+    /** Opens a disc, shows what is on it and closes it, as showDiscMenu does. */
+    const play = async () => {
+        const player = new BlurayMenuPlayer({ Id: 'item' } as BaseItemDto);
+        await player.open();
+        await player.run();
+        player.close();
+    };
+
     /** Runs a disc that shows these videos: first some at once, and then more whenever a title ends or is left. */
     const run = async (...steps: { MediaSourceId: string, IsTitle: boolean }[][]) => {
         const show = () => {
@@ -147,9 +157,9 @@ describe('BlurayMenuPlayer', () => {
             }
             return Promise.resolve({ data: { SessionId: 'session' } });
         });
-        const player = new BlurayMenuPlayer({ Id: 'item' } as BaseItemDto).run();
+        const shown = play();
         show();
-        await player;
+        await shown;
     };
 
     /** Opens the menu and lets it run by itself. */
@@ -176,6 +186,7 @@ describe('BlurayMenuPlayer', () => {
         for (const mock of [ playDiscTitle, toast, request, playBackground, decode, context.drawImage ]) {
             vi.mocked(mock).mockReset();
         }
+        vi.mocked(markPlace).mockReset().mockReturnValue(() => false);
         playBackground.mockResolvedValue(undefined);
         decode.mockResolvedValue({ width: 1, height: 1, close: () => undefined });
     });
@@ -383,6 +394,16 @@ describe('BlurayMenuPlayer', () => {
         server.showVideo(movie);
         await vi.advanceTimersByTimeAsync(200);
         dlg.dispatchEvent(new CustomEvent('close'));
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(playDiscTitle).not.toHaveBeenCalled();
+        expect(onEnd).toHaveBeenCalled();
+    });
+
+    it('should not start a title after the viewer has moved on', async () => {
+        vi.mocked(markPlace).mockReturnValue(() => true);
+        const onEnd = await open(menu);
+        server.showVideo(movie);
         await vi.advanceTimersByTimeAsync(0);
 
         expect(playDiscTitle).not.toHaveBeenCalled();
