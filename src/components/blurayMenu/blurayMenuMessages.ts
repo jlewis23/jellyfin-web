@@ -1,6 +1,8 @@
 /* eslint-disable compat/compat -- isBlurayMenuSupported checks for these */
 /** The video that a Blu-ray menu wants to show. */
 export interface BlurayMenuVideo {
+    /** Goes up with each video that the menu shows. */
+    Number: number;
     MediaSourceId: string;
     RunTimeTicks: number;
     StartPositionTicks: number;
@@ -19,7 +21,7 @@ export type BlurayMenuMessage =
     /** The new picture of an area of the graphics. */
     | { type: 'picture', left: number, top: number, picture: Blob }
     | { type: 'video', video: BlurayMenuVideo }
-    /** The menu can't go on. */
+    /** The menu, or the video that it wants to show, has failed. */
     | { type: 'error', reason: string };
 
 /** A letter for the type, and the content's length. */
@@ -50,9 +52,10 @@ function parseMessage(type: string, content: Uint8Array<ArrayBuffer>): BlurayMen
 /**
  * Reads what the server sends about a Blu-ray menu.
  * @param stream The response's body.
+ * @param onData Called whenever something arrives, which can also be a sign that the connection is still open.
  * @yields The messages.
  */
-export async function* readMessages(stream: ReadableStream<Uint8Array>): AsyncGenerator<BlurayMenuMessage> {
+export async function* readMessages(stream: ReadableStream<Uint8Array>, onData?: () => void): AsyncGenerator<BlurayMenuMessage> {
     const reader = stream.getReader();
     let data = new Uint8Array(0);
     try {
@@ -61,6 +64,8 @@ export async function* readMessages(stream: ReadableStream<Uint8Array>): AsyncGe
             if (done) {
                 return;
             }
+
+            onData?.();
 
             const joined = new Uint8Array(data.length + value.length);
             joined.set(data);

@@ -1,20 +1,30 @@
 /* eslint-disable compat/compat -- isBlurayMenuSupported checks for these */
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import dialogHelper from 'components/dialogHelper/dialogHelper';
 import { playDiscTitle } from 'components/discMenu/discTitle';
+import toast from 'components/toast/toast';
 
 import { BlurayMenuPlayer } from './blurayMenu';
 
-const { ajax } = vi.hoisted(() => ({ ajax: vi.fn() }));
+const { ajax, playBackground, dialogs } = vi.hoisted(() => ({
+    ajax: vi.fn(),
+    playBackground: vi.fn(),
+    dialogs: [] as HTMLElement[]
+}));
 
 vi.mock('components/dialogHelper/dialogHelper', () => ({
     default: {
-        createDialog: () => document.createElement('div'),
+        createDialog: () => {
+            const dlg = document.createElement('div');
+            dialogs.push(dlg);
+            return dlg;
+        },
         open: (dlg: HTMLElement) => new Promise(resolve => {
             dlg.addEventListener('close', resolve);
         }),
-        close: (dlg: HTMLElement) => dlg.dispatchEvent(new CustomEvent('close'))
+        close: vi.fn((dlg: HTMLElement) => dlg.dispatchEvent(new CustomEvent('close')))
     }
 }));
 vi.mock('components/discMenu/discTitle', () => ({ playDiscTitle: vi.fn() }));
@@ -24,55 +34,136 @@ vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
 vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key } }));
 vi.mock('lib/jellyfin-apiclient', () => ({
     ServerConnections: {
-        getApiClient: () => ({ ajax, getUrl: (path: string) => path, setRequestHeaders: () => undefined })
+        getApiClient: () => ({
+            ajax,
+            getUrl: (path: string, params?: Record<string, string>) => `${path}?${new URLSearchParams(params)}`,
+            setRequestHeaders: () => undefined
+        })
     }
 }));
 vi.mock('scripts/inputManager', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('./blurayMenuBackground', () => ({
     BlurayMenuBackground: class {
-        play = () => Promise.resolve();
+        play = playBackground;
         stop = () => undefined;
     }
 }));
 
+/** A server that runs a disc's menu. Like the real one, it repeats the last video or error for every new connection. */
+class FakeServer {
+    hasMenu = true;
+    isReachable = true;
+    connections = 0;
+    private readonly encoder = new TextEncoder();
+    private controller?: ReadableStreamDefaultController<Uint8Array>;
+    private shown?: Uint8Array;
+    private number = 0;
+
+    readonly fetch = (_url: string, { signal }: { signal: AbortSignal }) => {
+        if (!this.isReachable) {
+            return Promise.reject(new TypeError('Failed to fetch'));
+        }
+        if (!this.hasMenu) {
+            return Promise.resolve({ ok: false, status: 404 });
+        }
+
+        this.connections++;
+        const body = new ReadableStream<Uint8Array>({
+            start: controller => {
+                this.controller = controller;
+                signal.addEventListener('abort', () => controller.error(signal.reason));
+                if (this.shown) {
+                    controller.enqueue(this.shown);
+                }
+            }
+        });
+        return Promise.resolve({ ok: true, status: 200, body });
+    };
+
+    showVideo(video: { MediaSourceId: string, IsTitle: boolean }) {
+        this.show('V', JSON.stringify({ ...video, Number: ++this.number }));
+    }
+
+    showError() {
+        this.show('E', 'why');
+    }
+
+    keepAlive() {
+        this.controller!.enqueue(this.createMessage('K', ''));
+    }
+
+    disconnect() {
+        this.controller!.error(new TypeError('network error'));
+    }
+
+    private show(type: string, text: string) {
+        this.shown = this.createMessage(type, text);
+        this.controller?.enqueue(this.shown);
+    }
+
+    private createMessage(type: string, text: string) {
+        const content = this.encoder.encode(text);
+        const message = new Uint8Array(5 + content.length);
+        message[0] = type.charCodeAt(0);
+        new DataView(message.buffer).setUint32(1, content.length, true);
+        message.set(content, 5);
+        return message;
+    }
+}
+
 describe('BlurayMenuPlayer', () => {
     const movie = { MediaSourceId: 'movie', IsTitle: true };
     const menu = { MediaSourceId: 'menu', IsTitle: false };
+    let server: FakeServer;
 
     /** Runs a disc that shows these videos: first some at once, and then more whenever a title ends or is left. */
     const run = async (...steps: { MediaSourceId: string, IsTitle: boolean }[][]) => {
-        let controller: ReadableStreamDefaultController<Uint8Array>;
         const show = () => {
             for (const video of steps.shift() ?? []) {
-                const content = new TextEncoder().encode(JSON.stringify(video));
-                const header = new Uint8Array(5);
-                header[0] = 'V'.charCodeAt(0);
-                new DataView(header.buffer).setUint32(1, content.length, true);
-                controller.enqueue(new Uint8Array([ ...header, ...content ]));
+                server.showVideo(video);
             }
         };
 
-        const body = new ReadableStream<Uint8Array>({
-            start: c => {
-                controller = c;
-                show();
-            }
-        });
-        vi.stubGlobal('fetch', () => Promise.resolve({ ok: true, body }));
         ajax.mockImplementation(({ url }: { url: string }) => {
-            if (url.endsWith('/Menu') || url.endsWith('/TitleEnded')) {
+            if (/\/(Menu|TitleEnded)\?/.test(url)) {
                 show();
             }
             return Promise.resolve({ SessionId: 'session' });
         });
-
-        await new BlurayMenuPlayer({ Id: 'item' } as BaseItemDto).run();
-        vi.unstubAllGlobals();
+        const player = new BlurayMenuPlayer({ Id: 'item' } as BaseItemDto).run();
+        show();
+        await player;
     };
 
+    /** Opens the menu and lets it run by itself. */
+    const open = async (...videos: { MediaSourceId: string, IsTitle: boolean }[]) => {
+        vi.useFakeTimers();
+        const onEnd = vi.fn();
+        void run(videos).then(onEnd);
+        await vi.advanceTimersByTimeAsync(0);
+        return onEnd;
+    };
+
+    const press = async (key: string) => {
+        dialogs.at(-1)!.dispatchEvent(new KeyboardEvent('keydown', { key }));
+        await vi.advanceTimersByTimeAsync(0);
+    };
+
+    const getRequests = (type: string) => ajax.mock.calls.map(([ request ]) => request).filter(r => r.type === type).map(r => r.url);
+
     beforeEach(() => {
-        vi.mocked(playDiscTitle).mockReset();
+        server = new FakeServer();
+        vi.stubGlobal('fetch', server.fetch);
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+        for (const mock of [ playDiscTitle, toast, ajax, playBackground ]) {
+            vi.mocked(mock).mockReset();
+        }
+        playBackground.mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
     });
 
     it('should stop if the viewer leaves a title of a disc without a menu', async () => {
@@ -99,6 +190,141 @@ describe('BlurayMenuPlayer', () => {
         await run([ movie ], [ movie ]);
 
         expect(playDiscTitle).toHaveBeenCalledTimes(2);
+    });
+
+    it('should tell the disc how titles ended', async () => {
+        vi.mocked(playDiscTitle)
+            .mockResolvedValueOnce({ hasEnded: true, positionTicks: 9 })
+            .mockResolvedValueOnce({ hasEnded: false, positionTicks: 5 })
+            .mockResolvedValueOnce(null);
+        await run([ movie ], [ menu, movie ], [ menu, movie ]);
+
+        expect(getRequests('POST')).toEqual([
+            'Videos/item/BlurayMenu?',
+            'BlurayMenus/session/TitleEnded?number=1',
+            'BlurayMenus/session/Menu?number=3&positionTicks=5'
+        ]);
+    });
+
+    it('should go on after a network failure', async () => {
+        const onEnd = await open(menu);
+        server.disconnect();
+        server.isReachable = false;
+        await vi.advanceTimersByTimeAsync(20_000);
+        server.isReachable = true;
+        await vi.advanceTimersByTimeAsync(2000);
+
+        // The video that it repeats is still playing.
+        expect(server.connections).toBe(2);
+        expect(playBackground).toHaveBeenCalledTimes(1);
+
+        server.showVideo(menu);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(playBackground).toHaveBeenCalledTimes(2);
+        expect(onEnd).not.toHaveBeenCalled();
+        expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('should not start a title again that is repeated after a network failure', async () => {
+        vi.mocked(playDiscTitle).mockResolvedValueOnce({ hasEnded: true, positionTicks: 9 });
+        await open(movie);
+        server.disconnect();
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(server.connections).toBe(2);
+        expect(playDiscTitle).toHaveBeenCalledTimes(1);
+    });
+
+    it('should notice a connection that has gone silent', async () => {
+        await open(menu);
+        await vi.advanceTimersByTimeAsync(30_000);
+        server.keepAlive();
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(server.connections).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(12_000);
+        expect(server.connections).toBe(2);
+    });
+
+    it('should close once the menu has ended', async () => {
+        const onEnd = await open(menu);
+        server.hasMenu = false;
+        server.disconnect();
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(toast).toHaveBeenCalledExactlyOnceWith('ErrorDefault');
+        expect(onEnd).toHaveBeenCalled();
+    });
+
+    it('should close if the server stays away', async () => {
+        const onEnd = await open(menu);
+        server.isReachable = false;
+        server.disconnect();
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(onEnd).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(toast).toHaveBeenCalledExactlyOnceWith('ErrorDefault');
+        expect(onEnd).toHaveBeenCalled();
+    });
+
+    it('should tell about a video that can\'t be shown, and stay open', async () => {
+        const onEnd = await open();
+        server.showError();
+        server.disconnect();
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(server.connections).toBe(2);
+        expect(toast).toHaveBeenCalledExactlyOnceWith('PlaybackError.SERVER_ERROR');
+        expect(onEnd).not.toHaveBeenCalled();
+
+        server.showVideo(menu);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(playBackground).toHaveBeenCalledTimes(1);
+    });
+
+    it('should leave out a key that doesn\'t arrive', async () => {
+        const onEnd = await open(menu);
+        ajax.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await press('ArrowUp');
+        await press('Enter');
+
+        expect(getRequests('POST').slice(1)).toEqual([ 'BlurayMenus/session/Keys/Up?', 'BlurayMenus/session/Keys/Enter?' ]);
+        expect(onEnd).not.toHaveBeenCalled();
+    });
+
+    it('should close if a key arrives after the menu has ended', async () => {
+        const onEnd = await open(menu);
+        ajax.mockRejectedValueOnce(new Response(null, { status: 404 }));
+        await press('ArrowUp');
+
+        expect(onEnd).toHaveBeenCalled();
+    });
+
+    it('should try again until the server knows that a title has ended', async () => {
+        vi.mocked(playDiscTitle).mockImplementationOnce(() => {
+            ajax.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(undefined);
+            return Promise.resolve({ hasEnded: true, positionTicks: 9 });
+        });
+        const onEnd = await open(movie);
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(getRequests('POST').slice(1)).toEqual(Array(3).fill('BlurayMenus/session/TitleEnded?number=1'));
+        expect(onEnd).not.toHaveBeenCalled();
+    });
+
+    it('should not start a title that arrives while the viewer closes the menu', async () => {
+        const onEnd = await open(menu);
+        vi.mocked(dialogHelper.close).mockImplementationOnce(dlg => {
+            setTimeout(() => dlg.dispatchEvent(new CustomEvent('close')), 200);
+        });
+        await press('Escape');
+        server.showVideo(movie);
+        await vi.advanceTimersByTimeAsync(200);
+
+        expect(playDiscTitle).not.toHaveBeenCalled();
+        expect(onEnd).toHaveBeenCalled();
+        expect(getRequests('DELETE')).toHaveLength(1);
     });
 });
 

@@ -11,7 +11,7 @@ import { ServerConnections } from 'lib/jellyfin-apiclient';
 import inputManager from 'scripts/inputManager';
 
 import { BlurayMenuBackground } from './blurayMenuBackground';
-import { type BlurayMenuVideo, readMessages } from './blurayMenuMessages';
+import { type BlurayMenuMessage, type BlurayMenuVideo, readMessages } from './blurayMenuMessages';
 
 import 'elements/emby-button/paper-icon-button-light';
 import './blurayMenu.scss';
@@ -20,6 +20,16 @@ type BlurayMenuKey = 'Up' | 'Down' | 'Left' | 'Right' | 'Enter';
 
 /** How long the on-screen keys stay after the mouse stops, in milliseconds. */
 const PAD_TIME = 3000;
+
+/** How long to wait for an answer, in milliseconds. */
+const REQUEST_TIMEOUT = 10_000;
+
+/** How long the updates may stop, in milliseconds. The server sends something at least every 15 seconds. */
+const MAX_SILENCE = 40_000;
+
+/** How long to try to reach the server again, in milliseconds. It ends the menu if nobody does for this long. */
+const RECONNECT_TIME = 30_000;
+const RECONNECT_INTERVAL = 1000;
 
 const KEYBOARD_KEYS: Record<string, BlurayMenuKey> = {
     ArrowUp: 'Up',
@@ -38,6 +48,10 @@ const COMMAND_KEYS: Record<string, BlurayMenuKey> = {
     select: 'Enter'
 };
 
+const wait = (time: number) => new Promise(resolve => {
+    setTimeout(resolve, time);
+});
+
 /**
  * Checks whether this browser can show Blu-ray menus, which old ones can't.
  * @returns _true_ if it can.
@@ -55,11 +69,15 @@ export class BlurayMenuPlayer {
     private readonly item: BaseItemDto;
     private readonly apiClient: ApiClient;
     private readonly canvas = document.createElement('canvas');
-    private readonly abortController = new AbortController();
+    private connection?: AbortController;
     private sessionId?: string;
     private lastRequest: Promise<unknown> = Promise.resolve();
     private video?: BlurayMenuVideo;
+    private lastVideoNumber?: number;
     private hasStopped = false;
+    /** Whether the server couldn't show what the menu wants to show now. */
+    private hasFailed = false;
+    private hasReportedFailure = false;
     /** Whether there was a menu to see or to use since the last title. */
     private hasShownMenu = false;
     private onUpdate?: () => void;
@@ -92,13 +110,16 @@ export class BlurayMenuPlayer {
                     return;
                 }
 
-                // Stopping early goes back to the menu, as a remote control's menu button does.
-                this.video = undefined;
-                if (result.hasEnded) {
-                    this.post('TitleEnded');
-                } else {
-                    // Some menus can resume the title from there.
-                    this.post('Menu', { positionTicks: result.positionTicks });
+                // Otherwise the disc went on by itself.
+                if (this.video === title) {
+                    this.video = undefined;
+                    if (result.hasEnded) {
+                        this.post('TitleEnded', { number: title.Number }, true);
+                    } else {
+                        // Stopping early goes back to the menu, as a remote control's menu button does. Some menus can
+                        // resume the title from there.
+                        this.post('Menu', { number: title.Number, positionTicks: result.positionTicks }, true);
+                    }
                 }
 
                 const lastTitle = title;
@@ -114,19 +135,43 @@ export class BlurayMenuPlayer {
         }
     }
 
-    /** Sends a request after the ones before it, so that keys arrive in the order they were pressed. */
-    private post(path: string, params?: Record<string, number>) {
-        this.lastRequest = this.lastRequest.then(() => this.apiClient.ajax({
-            type: 'POST',
-            url: this.apiClient.getUrl(`BlurayMenus/${this.sessionId}/${path}`, params)
-        })).catch((err: unknown) => {
-            console.error('[blurayMenu] request failed', path, err);
-            this.stop();
-        });
+    /**
+     * Sends a request after the ones before it, so that keys arrive in the order they were pressed.
+     * @param path The request.
+     * @param params Its parameters.
+     * @param isNeeded Whether the menu can't go on without it. The viewer can press a key again.
+     */
+    private post(path: string, params?: Record<string, number>, isNeeded = false) {
+        this.lastRequest = this.lastRequest.then(() => this.send(path, params, isNeeded));
+    }
+
+    private async send(path: string, params: Record<string, number> | undefined, isNeeded: boolean) {
+        const startTime = Date.now();
+        while (!this.hasStopped) {
+            try {
+                await this.apiClient.ajax({
+                    type: 'POST',
+                    url: this.apiClient.getUrl(`BlurayMenus/${this.sessionId}/${path}`, params),
+                    timeout: REQUEST_TIMEOUT
+                });
+                return;
+            } catch (err) {
+                console.warn('[blurayMenu] request failed', path, err);
+                const hasMenuEnded = (err as Response | undefined)?.status === 404;
+                if (hasMenuEnded || (isNeeded && Date.now() - startTime > RECONNECT_TIME)) {
+                    this.stop();
+                } else if (!isNeeded) {
+                    return;
+                }
+            }
+
+            await wait(RECONNECT_INTERVAL);
+        }
     }
 
     private close() {
-        this.abortController.abort();
+        this.hasStopped = true;
+        this.connection?.abort();
         if (this.sessionId) {
             this.apiClient.ajax({
                 type: 'DELETE',
@@ -143,49 +188,108 @@ export class BlurayMenuPlayer {
         this.onUpdate?.();
     }
 
+    /** Tells the viewer about a failure, once. */
+    private reportFailure(text: string) {
+        if (!this.hasReportedFailure) {
+            this.hasReportedFailure = true;
+            toast(globalize.translate(text));
+        }
+    }
+
     /** Keeps up with what the menu shows, also while a title plays. */
     private async receiveUpdates() {
+        let lostTime: number | undefined;
+        while (!this.hasStopped) {
+            const hasMenuEnded = await this.receiveUntilLost(() => {
+                lostTime = undefined;
+            });
+
+            lostTime ??= Date.now();
+            if (hasMenuEnded || Date.now() - lostTime > RECONNECT_TIME) {
+                break;
+            }
+
+            // The menu stays open for a while, so a short network failure does no harm.
+            await wait(RECONNECT_INTERVAL);
+        }
+
+        this.stop();
+    }
+
+    /**
+     * Receives updates for as long as the connection lasts.
+     * @param onData Called whenever something arrives.
+     * @returns Whether the menu has ended.
+     */
+    private async receiveUntilLost(onData: () => void): Promise<boolean> {
+        const connection = new AbortController();
+        this.connection = connection;
+        let timer = setTimeout(() => connection.abort(), REQUEST_TIMEOUT);
+        const onArrival = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => connection.abort(), MAX_SILENCE);
+            onData();
+        };
+
         try {
             const headers: Record<string, string> = {};
             this.apiClient.setRequestHeaders(headers);
             const response = await fetch(this.apiClient.getUrl(`BlurayMenus/${this.sessionId}/Updates`), {
                 headers,
-                signal: this.abortController.signal
+                signal: connection.signal
             });
+            if (response.status === 404) {
+                return true;
+            }
             if (!response.ok || !response.body) {
                 throw new Error(`Response status ${response.status}`);
             }
 
-            const context = this.canvas.getContext('2d')!;
-            for await (const message of readMessages(response.body)) {
-                switch (message.type) {
-                    case 'size':
-                        this.canvas.width = message.width;
-                        this.canvas.height = message.height;
-                        break;
-                    case 'picture': {
-                        const picture = await createImageBitmap(message.picture);
-                        context.clearRect(message.left, message.top, picture.width, picture.height);
-                        context.drawImage(picture, message.left, message.top);
-                        picture.close();
-                        break;
-                    }
-                    case 'video':
-                        this.video = message.video;
-                        this.onUpdate?.();
-                        break;
-                    case 'error':
-                        console.error('[blurayMenu] the menu failed:', message.reason);
-                        break;
-                }
+            onArrival();
+            for await (const message of readMessages(response.body, onArrival)) {
+                await this.showUpdate(message);
             }
         } catch (err) {
-            if (!this.abortController.signal.aborted) {
-                console.error('[blurayMenu] lost the menu', err);
+            if (!this.hasStopped) {
+                console.warn('[blurayMenu] lost the connection', err);
             }
+        } finally {
+            clearTimeout(timer);
         }
 
-        this.stop();
+        return false;
+    }
+
+    private async showUpdate(message: BlurayMenuMessage) {
+        switch (message.type) {
+            case 'size':
+                this.canvas.width = message.width;
+                this.canvas.height = message.height;
+                break;
+            case 'picture': {
+                const picture = await createImageBitmap(message.picture);
+                const context = this.canvas.getContext('2d')!;
+                context.clearRect(message.left, message.top, picture.width, picture.height);
+                context.drawImage(picture, message.left, message.top);
+                picture.close();
+                break;
+            }
+            case 'video':
+                // The server repeats the last one for every new connection.
+                if (message.video.Number !== this.lastVideoNumber) {
+                    this.lastVideoNumber = message.video.Number;
+                    this.video = message.video;
+                    this.hasFailed = false;
+                    this.hasReportedFailure = false;
+                }
+                this.onUpdate?.();
+                break;
+            case 'error':
+                console.error('[blurayMenu] the menu failed:', message.reason);
+                this.hasFailed = true;
+                this.onUpdate?.();
+                break;
+        }
     }
 
     /**
@@ -248,20 +352,27 @@ export class BlurayMenuPlayer {
         };
 
         const update = () => {
+            if (isClosing) {
+                return;
+            }
+
             if (this.hasStopped) {
-                if (!isClosing) {
-                    toast(globalize.translate('ErrorDefault'));
-                }
+                this.reportFailure('ErrorDefault');
                 close();
             } else if (this.video?.IsTitle) {
                 title = this.video;
                 close();
+            } else if (this.hasFailed) {
+                // The menu may still go on, or have something else to choose.
+                this.reportFailure('PlaybackError.SERVER_ERROR');
+                loading.hide();
             } else if (this.video && this.video !== shown) {
                 shown = this.video;
                 this.hasShownMenu = true;
                 background.play(this.video).catch((err: unknown) => {
-                    // The menu still works without its background.
+                    // The menu still works without its background. A new connection is another chance for it.
                     console.error('[blurayMenu] failed to play the background', err);
+                    shown = undefined;
                     loading.hide();
                 });
             }
