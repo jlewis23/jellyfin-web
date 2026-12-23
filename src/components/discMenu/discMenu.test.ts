@@ -3,6 +3,7 @@ import { AxiosError, type AxiosResponse } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import toast from 'components/toast/toast';
+import shell from 'scripts/shell';
 
 import { showDiscMenu } from './discMenu';
 
@@ -18,6 +19,7 @@ vi.mock('components/dvdMenu/dvdMenu', () => ({ DvdMenuPlayer: class {} }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
 vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key } }));
 vi.mock('lib/jellyfin-apiclient', () => ({ ServerConnections: {} }));
+vi.mock('scripts/shell', () => ({ default: { enableFullscreen: vi.fn(), disableFullscreen: vi.fn() } }));
 
 describe('showDiscMenu', () => {
     const disc = { IsoType: 'BluRay' } as BaseItemDto;
@@ -26,6 +28,8 @@ describe('showDiscMenu', () => {
     beforeEach(() => {
         run.mockReset();
         vi.mocked(toast).mockReset();
+        vi.mocked(shell.enableFullscreen).mockReset();
+        vi.mocked(shell.disableFullscreen).mockReset();
     });
 
     it.each([
@@ -55,5 +59,29 @@ describe('showDiscMenu', () => {
         await shown;
         await showDiscMenu(disc);
         expect(run).toHaveBeenCalledTimes(3);
+    });
+
+    it('should fill the screen for as long as the menu is open', async () => {
+        const steps: string[] = [];
+        vi.mocked(shell.enableFullscreen).mockImplementation(() => {
+            steps.push('fullscreen');
+        });
+        vi.mocked(shell.disableFullscreen).mockImplementation(() => {
+            steps.push('normal');
+        });
+        run.mockImplementation(async () => {
+            steps.push('open');
+            await Promise.resolve();
+            steps.push('closed');
+        });
+        await showDiscMenu(disc);
+
+        expect(steps).toEqual([ 'fullscreen', 'open', 'closed', 'normal' ]);
+    });
+
+    it('should leave fullscreen after a failure', async () => {
+        run.mockRejectedValue(new Error('failed'));
+        await showDiscMenu(disc);
+        expect(shell.disableFullscreen).toHaveBeenCalledTimes(1);
     });
 });

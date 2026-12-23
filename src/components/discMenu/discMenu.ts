@@ -5,6 +5,7 @@ import { BlurayMenuPlayer, isBlurayMenuSupported } from 'components/blurayMenu/b
 import { DvdMenuPlayer } from 'components/dvdMenu/dvdMenu';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
+import shell from 'scripts/shell';
 
 import { getItemApi, sendRequest } from './discMenuApi';
 
@@ -37,6 +38,16 @@ export async function hasDiscMenu(item: BaseItemDto): Promise<boolean> {
     }
 }
 
+async function showMenu(item: BaseItemDto) {
+    // On phones the menus fill the screen, as videos do.
+    shell.enableFullscreen();
+    try {
+        await (item.IsoType === 'BluRay' ? new BlurayMenuPlayer(item) : new DvdMenuPlayer(item)).run();
+    } finally {
+        shell.disableFullscreen();
+    }
+}
+
 /**
  * Shows the menus of a disc image.
  * @param item The item.
@@ -48,7 +59,7 @@ export async function showDiscMenu(item: BaseItemDto) {
 
     isOpen = true;
     try {
-        await (item.IsoType === 'BluRay' ? new BlurayMenuPlayer(item) : new DvdMenuPlayer(item)).run();
+        await showMenu(item);
     } catch (err) {
         console.error('[discMenu] failed to show the disc menu', err);
         // The server only runs a few Blu-ray menus at a time.

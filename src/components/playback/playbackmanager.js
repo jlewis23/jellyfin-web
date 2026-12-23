@@ -48,6 +48,14 @@ function enableLocalPlaylistManagement(player) {
     return player.isLocalPlayer;
 }
 
+/**
+ * Checks whether a player can play a single title of a disc image, which the disc's menu started.
+ * External apps can't, because they get the whole image from the server.
+ */
+function canPlayDiscTitle(player) {
+    return !player.isExternalPlayer && (enableLocalPlaylistManagement(player) || !!player.playDiscTitle);
+}
+
 function supportsPhysicalVolumeControl(player) {
     return player.isLocalPlayer && appHost.supports(AppFeature.PhysicalVolumeControl);
 }
@@ -656,7 +664,8 @@ function truncatePlayOptions(playOptions) {
         mediaSourceId: playOptions.mediaSourceId,
         audioStreamIndex: playOptions.audioStreamIndex,
         subtitleStreamIndex: playOptions.subtitleStreamIndex,
-        startPositionTicks: playOptions.startPositionTicks
+        startPositionTicks: playOptions.startPositionTicks,
+        isDiscTitle: playOptions.isDiscTitle
     };
 }
 
@@ -2517,14 +2526,17 @@ export class PlaybackManager {
             return setStreamUrls(items, deviceProfile, options.maxBitrate, apiClient, options.startPosition).then(function () {
                 loading.hide();
 
-                return player.play({
+                const playerOptions = {
                     items,
                     startPositionTicks: options.startPosition || 0,
                     mediaSourceId,
                     audioStreamIndex: options.audioStreamIndex,
                     subtitleStreamIndex: options.subtitleStreamIndex,
                     startIndex: options.startIndex
-                });
+                };
+
+                // Unlike play(), playDiscTitle() waits for the end and says where it was, so that the disc's menu can go on.
+                return options.isDiscTitle ? player.playDiscTitle(playerOptions) : player.play(playerOptions);
             });
         }
 
@@ -2734,6 +2746,7 @@ export class PlaybackManager {
                     audioStreamIndex,
                     subtitleStreamIndex,
                     startIndex: playOptions.startIndex,
+                    isDiscTitle: playOptions.isDiscTitle,
                     enableDirectPlay: null,
                     enableDirectStream: null,
                     allowVideoStreamCopy: null,
@@ -3086,6 +3099,10 @@ export class PlaybackManager {
         function getPlayer(item, playOptions, forceLocalPlayers) {
             const serverItem = isServerItem(item);
             return getAutomaticPlayers(self, forceLocalPlayers).filter(function (p) {
+                if (playOptions.isDiscTitle && !canPlayDiscTitle(p)) {
+                    return false;
+                }
+
                 if (p.canPlayMediaType(item.MediaType)) {
                     if (serverItem) {
                         if (p.canPlayItem) {

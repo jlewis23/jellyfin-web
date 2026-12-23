@@ -4,6 +4,7 @@ import { history } from 'RootAppRouter';
 import { PlaybackManagerEvent } from 'apps/legacy/features/playback/constants/playbackManagerEvent';
 import { playbackManager } from 'components/playback/playbackmanager';
 import { appRouter } from 'components/router/appRouter';
+import shell from 'scripts/shell';
 import Events, { type Event } from 'utils/events';
 
 import { hasTitleEnded } from './hasTitleEnded';
@@ -63,10 +64,12 @@ function playUntilStopped(options: Record<string, unknown>): Promise<PlaybackSto
         Events.on(playbackManager, PlaybackManagerEvent.PlaybackStart, onPlaybackStart);
         Events.on(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
         Events.on(playbackManager, PlaybackManagerEvent.PlaybackCancelled, onPlaybackCancelled);
-        playbackManager.play(options).then(() => {
-            hasStarted = true;
-            if (!playbackManager.getCurrentPlayer()) {
-                // The player hides failures.
+        playbackManager.play(options).then((result?: { positionTicks: number } | null) => {
+            if (result) {
+                // The player of a native app, which has closed by now. It sends no events.
+                finish({ state: { PlayState: { PositionTicks: result.positionTicks } } });
+            } else if (!hasStarted || !playbackManager.getCurrentPlayer()?.isLocalPlayer) {
+                // Players hide failures. If nothing plays here, no event would ever end the wait.
                 finish(null);
             }
         }, (err: unknown) => {
@@ -116,6 +119,8 @@ export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promis
             fullscreen: true
         });
 
+        // Players leave fullscreen when they close. The sooner it is back for the menu, the less a phone turns its screen.
+        shell.enableFullscreen();
         await playerPage.waitUntilClosed();
         await waitForDialogs();
     } finally {

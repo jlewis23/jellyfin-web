@@ -1,8 +1,11 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { history } from 'RootAppRouter';
+
 import { PlaybackManagerEvent } from 'apps/legacy/features/playback/constants/playbackManagerEvent';
 import { playbackManager } from 'components/playback/playbackmanager';
+import shell from 'scripts/shell';
 import Events from 'utils/events';
 
 import { playDiscTitle } from './discTitle';
@@ -10,6 +13,7 @@ import { playDiscTitle } from './discTitle';
 vi.mock('RootAppRouter', () => ({ history: { location: { pathname: '/details', search: '?id=disc' } } }));
 vi.mock('components/playback/playbackmanager', () => ({ playbackManager: { play: vi.fn(), getCurrentPlayer: vi.fn() } }));
 vi.mock('components/router/appRouter', () => ({ appRouter: { ready: () => Promise.resolve() } }));
+vi.mock('scripts/shell', () => ({ default: { enableFullscreen: vi.fn() } }));
 
 const SECOND = 10_000_000;
 
@@ -29,12 +33,20 @@ describe('playDiscTitle', () => {
             action();
             return Promise.resolve();
         });
-        vi.mocked(playbackManager.getCurrentPlayer).mockReturnValue(isPlaying ? {} : null);
+        vi.mocked(playbackManager.getCurrentPlayer).mockReturnValue(isPlaying ? { isLocalPlayer: true } : null);
+        return playDiscTitle(item, title);
+    };
+
+    /** Plays the title in the player of a native app, which only tells how it ended. */
+    const playNative = (result: { positionTicks: number } | null | undefined) => {
+        vi.mocked(playbackManager.play).mockResolvedValue(result);
+        vi.mocked(playbackManager.getCurrentPlayer).mockReturnValue(null);
         return playDiscTitle(item, title);
     };
 
     beforeEach(() => {
         document.body.innerHTML = '';
+        vi.mocked(shell.enableFullscreen).mockReset();
     });
 
     it('should tell whether the title ended or was left', async () => {
@@ -71,6 +83,24 @@ describe('playDiscTitle', () => {
         expect(await play(() => undefined, false)).toEqual(cancelled);
     });
 
+    it('should take it from the player of a native app how the title ended', async () => {
+        expect(await playNative({ positionTicks: 100 * SECOND })).toEqual({ hasEnded: true, positionTicks: 100 * SECOND });
+        expect(await playNative({ positionTicks: 40 * SECOND })).toEqual({ hasEnded: false, positionTicks: 40 * SECOND });
+        expect(await playNative({ positionTicks: 0 })).toEqual({ hasEnded: false, positionTicks: 0 });
+    });
+
+    it.each([
+        [ 'it played nothing', null ],
+        [ 'it broke, which the playback manager hides', undefined ],
+        [ 'it failed after it had found the title', { positionTicks: 20 * SECOND } ]
+    ])('should go back to the menu if the player of a native app says that %s', async (_reason, result) => {
+        expect(await playNative(result)).toEqual({ hasEnded: false, positionTicks: 20 * SECOND });
+    });
+
+    it('should not wait for a title that never started because another player is still there', async () => {
+        expect(await play(() => undefined)).toEqual({ hasEnded: false, positionTicks: 20 * SECOND });
+    });
+
     it('should not take the end of what played before for the title\'s', async () => {
         const result = await play(() => {
             stop(5, item);
@@ -88,6 +118,27 @@ describe('playDiscTitle', () => {
         });
 
         expect(result).toBeNull();
+    });
+
+    it('should fill the screen again before the page is back', async () => {
+        const onReturn = vi.fn();
+        history.location.pathname = '/video';
+        const result = play(() => {
+            expect(shell.enableFullscreen).not.toHaveBeenCalled();
+            start();
+            stop(40);
+        }).then(onReturn);
+
+        await new Promise(resolve => {
+            setTimeout(resolve, 20);
+        });
+        expect(shell.enableFullscreen).toHaveBeenCalledTimes(1);
+        expect(onReturn).not.toHaveBeenCalled();
+
+        history.location.pathname = '/details';
+        document.dispatchEvent(new CustomEvent('viewshow'));
+        await result;
+        expect(onReturn).toHaveBeenCalledWith({ hasEnded: false, positionTicks: 40 * SECOND });
     });
 
     it('should wait until the error message is closed', async () => {
