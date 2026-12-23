@@ -6,18 +6,15 @@ import { isAxiosError } from 'axios';
 import dialogHelper from 'components/dialogHelper/dialogHelper';
 import { getItemApi, sendRequest } from 'components/discMenu/discMenuApi';
 import { playDiscTitle } from 'components/discMenu/discTitle';
+import { getMenuButtonsHtml, listenToMenuKeys, type MenuKey } from 'components/discMenu/menuKeys';
 import loading from 'components/loading/loading';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
-import inputManager from 'scripts/inputManager';
 
 import { BlurayMenuBackground } from './blurayMenuBackground';
 import { type BlurayMenuMessage, type BlurayMenuVideo, readMessages } from './blurayMenuMessages';
 
-import 'elements/emby-button/paper-icon-button-light';
 import './blurayMenu.scss';
-
-type BlurayMenuKey = 'Up' | 'Down' | 'Left' | 'Right' | 'Enter';
 
 /** How long the on-screen keys stay after the mouse stops, in milliseconds. */
 const PAD_TIME = 3000;
@@ -34,23 +31,6 @@ const RECONNECT_INTERVAL = 1000;
 
 /** How many pictures may fail to draw before the menu closes. After each, a new connection brings the whole picture again. */
 const MAX_DRAWING_FAILURES = 3;
-
-const KEYBOARD_KEYS: Record<string, BlurayMenuKey> = {
-    ArrowUp: 'Up',
-    ArrowDown: 'Down',
-    ArrowLeft: 'Left',
-    ArrowRight: 'Right',
-    Enter: 'Enter'
-};
-
-/** Remote controls and gamepads. */
-const COMMAND_KEYS: Record<string, BlurayMenuKey> = {
-    up: 'Up',
-    down: 'Down',
-    left: 'Left',
-    right: 'Right',
-    select: 'Enter'
-};
 
 const wait = (time: number) => new Promise(resolve => {
     setTimeout(resolve, time);
@@ -322,26 +302,14 @@ export class BlurayMenuPlayer {
         dlg.setAttribute('role', 'dialog');
         dlg.setAttribute('aria-label', globalize.translate('DiscMenu'));
 
-        const createButton = (className: string, icon: string, label: string) => `
-            <button type="button" is="paper-icon-button-light" class="${className} autoSize" title="${label}" aria-label="${label}">
-                <span class="material-icons ${icon}" aria-hidden="true"></span>
-            </button>`;
         dlg.innerHTML = `
             <div class="blurayMenu-screen" tabindex="-1">
                 <video class="blurayMenu-picture" playsinline></video>
             </div>
-            ${createButton('blurayMenu-close', 'close', globalize.translate('ButtonClose'))}
-            <div class="blurayMenu-pad">
-                ${createButton('blurayMenu-key blurayMenu-keyUp', 'keyboard_arrow_up', globalize.translate('Up'))}
-                ${createButton('blurayMenu-key blurayMenu-keyLeft', 'keyboard_arrow_left', globalize.translate('ButtonArrowLeft'))}
-                ${createButton('blurayMenu-key blurayMenu-keyEnter', 'radio_button_checked', globalize.translate('ButtonOk'))}
-                ${createButton('blurayMenu-key blurayMenu-keyRight', 'keyboard_arrow_right', globalize.translate('ButtonArrowRight'))}
-                ${createButton('blurayMenu-key blurayMenu-keyDown', 'keyboard_arrow_down', globalize.translate('Down'))}
-            </div>`;
+            ${getMenuButtonsHtml()}`;
 
         const screen = dlg.querySelector<HTMLElement>('.blurayMenu-screen')!;
         const videoElement = dlg.querySelector('video')!;
-        const closeButton = dlg.querySelector<HTMLElement>('.blurayMenu-close')!;
         screen.append(this.canvas);
         const background = new BlurayMenuBackground(videoElement, this.item, this.api);
 
@@ -352,7 +320,7 @@ export class BlurayMenuPlayer {
             }
         };
 
-        const press = (key: BlurayMenuKey) => {
+        const press = (key: MenuKey) => {
             if (!isClosing) {
                 this.hasShownMenu = true;
                 this.post(`Keys/${key}`);
@@ -392,55 +360,9 @@ export class BlurayMenuPlayer {
             padTimer = setTimeout(() => dlg.classList.remove('blurayMenu-withPad'), PAD_TIME);
         };
 
-        dlg.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) {
-                return;
-            }
-
-            const key = KEYBOARD_KEYS[e.key];
-            if (key === 'Enter' && e.target === closeButton) {
-                return;
-            }
-
-            if (key) {
-                press(key);
-            } else if (e.key === 'Escape') {
-                close();
-            } else {
-                return;
-            }
-
-            e.preventDefault();
-            e.stopPropagation();
-        });
-
-        const onCommand = (e: CustomEvent<{ command: string }>) => {
-            const { command } = e.detail;
-            if (COMMAND_KEYS[command]) {
-                press(COMMAND_KEYS[command]);
-            } else if (command === 'back') {
-                close();
-            } else {
-                return;
-            }
-
-            e.preventDefault();
-            e.stopPropagation();
-        };
-
-        for (const key of Object.values(KEYBOARD_KEYS)) {
-            const button = dlg.querySelector<HTMLElement>(`.blurayMenu-key${key}`)!;
-            button.tabIndex = -1;
-            button.addEventListener('click', () => {
-                press(key);
-                screen.focus();
-            });
-        }
-
         dlg.addEventListener('pointermove', showPad);
         dlg.addEventListener('pointerdown', showPad);
-        closeButton.addEventListener('click', close);
-        inputManager.on(dlg, onCommand);
+        const stopListening = listenToMenuKeys(dlg, screen, press, close);
         loading.show();
         try {
             const closed = dialogHelper.open(dlg);
@@ -452,7 +374,7 @@ export class BlurayMenuPlayer {
             isClosing = true;
             this.onUpdate = undefined;
             clearTimeout(padTimer);
-            inputManager.off(dlg, onCommand);
+            stopListening();
             background.stop();
             loading.hide();
         }

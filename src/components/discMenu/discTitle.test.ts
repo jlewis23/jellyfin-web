@@ -69,6 +69,7 @@ describe('playDiscTitle', () => {
 
         expect(playbackManager.play).toHaveBeenCalledWith(expect.objectContaining({
             isDiscTitle: true,
+            enableRemotePlayers: false,
             items: [ expect.objectContaining({ Id: 'disc', Chapters: [] }) ],
             mediaSourceId: 'title',
             startPositionTicks: 20 * SECOND
@@ -118,6 +119,19 @@ describe('playDiscTitle', () => {
         });
 
         expect(result).toBeNull();
+    });
+
+    it('should not go back to the menu once videos play on another device', async () => {
+        const remotePlayer = { isLocalPlayer: false };
+        const moved = play(start);
+        await Promise.resolve();
+        vi.mocked(playbackManager.getCurrentPlayer).mockReturnValue(remotePlayer);
+        stop(40);
+        expect(await moved).toBeNull();
+
+        // A player that fails then sends no event, but nobody may wait for one forever.
+        vi.mocked(playbackManager.play).mockResolvedValue(undefined);
+        expect(await playDiscTitle(item, title)).toBeNull();
     });
 
     it('should fill the screen again before the page is back', async () => {

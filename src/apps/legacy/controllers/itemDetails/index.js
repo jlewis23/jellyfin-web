@@ -17,7 +17,8 @@ import cardBuilder from 'components/cardbuilder/cardBuilder';
 import { buildCardImage } from 'components/cardbuilder/cardImage';
 import { getPortraitShape, getSquareShape } from 'components/cardbuilder/utils/shape';
 import confirm from 'components/confirm/confirm';
-import { hasDiscMenu, showDiscMenu } from 'components/discMenu/discMenu';
+import { showDiscMenu } from 'components/discMenu/discMenu';
+import { reloadDiscMenuButton } from 'components/discMenu/discMenuButton';
 import imageLoader from 'components/images/imageLoader';
 import itemContextMenu from 'components/itemContextMenu';
 import itemHelper from 'components/itemHelper';
@@ -325,16 +326,6 @@ function renderSubtitleSelections(page, mediaSources) {
         page.querySelector('.selectSubtitlesContainer').classList.remove('hide');
     } else {
         page.querySelector('.selectSubtitlesContainer').classList.add('hide');
-    }
-}
-
-async function reloadDiscMenuButton(page, item, canPlay) {
-    hideAll(page, 'btnDiscMenu');
-    page.discMenuItemId = item.Id;
-
-    // The page may show another item by the time the server answers.
-    if (canPlay && await hasDiscMenu(item) && page.discMenuItemId === item.Id) {
-        hideAll(page, 'btnDiscMenu', true);
     }
 }
 
@@ -2102,8 +2093,13 @@ export default function (view, params) {
     }
 
     function onPlayerChange() {
+        // While the item loads there is nothing to update yet.
+        if (!currentItem) return;
+
         renderTrackSelections(view, self, currentItem);
         setTrailerButtonVisibility(view, currentItem);
+        // Not every device can show a disc's menu.
+        reloadDiscMenuButton(view, currentItem, playbackManager.canPlay(currentItem));
     }
 
     function onUserDataChanged({ Data }) {

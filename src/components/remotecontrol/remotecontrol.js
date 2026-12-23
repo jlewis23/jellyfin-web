@@ -7,6 +7,7 @@ import { ItemAction } from 'constants/itemAction';
 
 import datetime from '../../scripts/datetime';
 import { clearBackdrop, setBackdrops } from '../backdrop/backdrop';
+import { returnToDiscMenu } from '../discMenu/discMenu';
 import listView from '../listview/listview';
 import imageLoader from '../images/imageLoader';
 import { playbackManager } from '../playback/playbackmanager';
@@ -282,6 +283,7 @@ export default function () {
 
         buttonVisible(context.querySelector('.btnLyrics'), item?.Type === 'Audio' && !layoutManager.mobile);
         buttonVisible(context.querySelector('.btnStop'), item != null);
+        buttonVisible(context.querySelector('.btnDiscMenu'), item != null && player.isPlayingDiscTitle?.());
         buttonVisible(context.querySelector('.btnNextTrack'), item != null);
         buttonVisible(context.querySelector('.btnPreviousTrack'), item != null);
         if (layoutManager.mobile) {
@@ -709,6 +711,11 @@ export default function () {
         context.querySelector('.btnStop').addEventListener('click', function () {
             if (currentPlayer) {
                 playbackManager.stop(currentPlayer);
+            }
+        });
+        context.querySelector('.btnDiscMenu').addEventListener('click', function () {
+            if (lastPlayerState?.NowPlayingItem) {
+                returnToDiscMenu(lastPlayerState.NowPlayingItem);
             }
         });
         context.querySelector('.btnPlayPause').addEventListener('click', function () {

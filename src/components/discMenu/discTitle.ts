@@ -33,6 +33,15 @@ interface PlaybackStopInfo {
 }
 
 /**
+ * Gets the player on another device, such as a TV, if the viewer has chosen one.
+ * @returns The player, or undefined if videos play on this device.
+ */
+export function getRemotePlayer() {
+    const player = playbackManager.getCurrentPlayer();
+    return player && !player.isLocalPlayer ? player : undefined;
+}
+
+/**
  * Plays something until it stops.
  * @param options What to play.
  * @returns How it stopped, or null if it couldn't start.
@@ -80,7 +89,7 @@ function playUntilStopped(options: Record<string, unknown>): Promise<PlaybackSto
 }
 
 /** Waits until other dialogs are closed, such as the one that says why a title can't be played. */
-async function waitForDialogs() {
+export async function waitForDialogs() {
     // That opens as soon as the app is done with changing pages.
     await appRouter.ready();
     await new Promise(resolve => {
@@ -110,6 +119,8 @@ export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promis
     try {
         stopInfo = await playUntilStopped({
             isDiscTitle: true,
+            // The menu is open on this device, so its titles don't belong on another one.
+            enableRemotePlayers: false,
             // The item's chapters and thumbnails are those of the main title.
             items: [ isMainTitle ? item : { ...item, Chapters: [], Trickplay: null } ],
             mediaSourceId: title.MediaSourceId,
@@ -128,7 +139,8 @@ export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promis
     }
 
     const openItemId = new URLSearchParams(history.location.search).get('id') ?? undefined;
-    if (stopInfo?.nextItem || openItemId !== item.Id) {
+    // The viewer may also have moved the title to another device.
+    if (stopInfo?.nextItem || openItemId !== item.Id || getRemotePlayer()) {
         return null;
     }
 
