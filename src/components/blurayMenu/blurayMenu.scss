@@ -6,10 +6,13 @@
     cursor: none;
 }
 
+/* As large as fits, in 16:9. The browsers of many TVs know neither aspect-ratio nor min(). */
 .blurayMenu-screen {
     position: relative;
-    width: min(100vw, calc(100vh * 16 / 9));
-    aspect-ratio: 16 / 9;
+    width: 100vw;
+    max-width: 177.78vh;
+    height: 56.25vw;
+    max-height: 100vh;
 
     /* The disc highlights what is selected. */
     &:focus {
@@ -19,7 +22,8 @@
 
 .blurayMenu-picture {
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
     width: 100%;
     height: 100%;
 }

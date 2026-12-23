@@ -188,7 +188,8 @@ export class DvdMenuPlayer {
 
         const render = (newState: DvdMenuState) => {
             state = newState;
-            screen.style.setProperty('--dvd-menu-aspect-ratio', state.AspectRatio.toString());
+            // DVDs are either 4:3 or 16:9.
+            screen.classList.toggle('dvdMenu-screen-wide', state.AspectRatio > 1.5);
             background.src = this.getPictureUrl(state, 'Background');
 
             // Load each button's highlight up front, so moving around is instant.
