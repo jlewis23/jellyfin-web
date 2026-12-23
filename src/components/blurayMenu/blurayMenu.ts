@@ -1,13 +1,14 @@
 /* eslint-disable compat/compat -- isBlurayMenuSupported checks for all of these */
+import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
-import type { ApiClient } from 'jellyfin-apiclient';
+import { isAxiosError } from 'axios';
 
 import dialogHelper from 'components/dialogHelper/dialogHelper';
+import { getItemApi, sendRequest } from 'components/discMenu/discMenuApi';
 import { playDiscTitle } from 'components/discMenu/discTitle';
 import loading from 'components/loading/loading';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
-import { ServerConnections } from 'lib/jellyfin-apiclient';
 import inputManager from 'scripts/inputManager';
 
 import { BlurayMenuBackground } from './blurayMenuBackground';
@@ -67,7 +68,7 @@ export function isBlurayMenuSupported(): boolean {
  */
 export class BlurayMenuPlayer {
     private readonly item: BaseItemDto;
-    private readonly apiClient: ApiClient;
+    private readonly api: Api;
     private readonly canvas = document.createElement('canvas');
     private connection?: AbortController;
     private sessionId?: string;
@@ -84,21 +85,15 @@ export class BlurayMenuPlayer {
 
     constructor(item: BaseItemDto) {
         this.item = item;
-        const apiClient = ServerConnections.getApiClient(item);
-        if (!apiClient) {
-            throw new Error(`No connection to server ${item.ServerId}`);
-        }
-        this.apiClient = apiClient;
+        this.api = getItemApi(item);
         this.canvas.className = 'blurayMenu-picture';
     }
 
     async run() {
         try {
             loading.show();
-            const session: { SessionId: string } = await this.apiClient.ajax({
-                type: 'POST',
-                url: this.apiClient.getUrl(`Videos/${this.item.Id}/BlurayMenu`, { language: globalize.getCurrentLocale() }),
-                dataType: 'json'
+            const session = await sendRequest<{ SessionId: string }>(this.api, 'POST', `Videos/${this.item.Id}/BlurayMenu`, {
+                language: globalize.getCurrentLocale()
             });
             this.sessionId = session.SessionId;
             void this.receiveUpdates();
@@ -149,15 +144,11 @@ export class BlurayMenuPlayer {
         const startTime = Date.now();
         while (!this.hasStopped) {
             try {
-                await this.apiClient.ajax({
-                    type: 'POST',
-                    url: this.apiClient.getUrl(`BlurayMenus/${this.sessionId}/${path}`, params),
-                    timeout: REQUEST_TIMEOUT
-                });
+                await sendRequest(this.api, 'POST', `BlurayMenus/${this.sessionId}/${path}`, params, REQUEST_TIMEOUT);
                 return;
             } catch (err) {
                 console.warn('[blurayMenu] request failed', path, err);
-                const hasMenuEnded = (err as Response | undefined)?.status === 404;
+                const hasMenuEnded = isAxiosError(err) && err.response?.status === 404;
                 if (hasMenuEnded || (isNeeded && Date.now() - startTime > RECONNECT_TIME)) {
                     this.stop();
                 } else if (!isNeeded) {
@@ -173,10 +164,7 @@ export class BlurayMenuPlayer {
         this.hasStopped = true;
         this.connection?.abort();
         if (this.sessionId) {
-            this.apiClient.ajax({
-                type: 'DELETE',
-                url: this.apiClient.getUrl(`BlurayMenus/${this.sessionId}`)
-            }).catch((err: unknown) => {
+            sendRequest(this.api, 'DELETE', `BlurayMenus/${this.sessionId}`).catch((err: unknown) => {
                 // The server ends menus that nobody watches by itself.
                 console.debug('[blurayMenu] failed to end the menu', err);
             });
@@ -232,10 +220,9 @@ export class BlurayMenuPlayer {
         };
 
         try {
-            const headers: Record<string, string> = {};
-            this.apiClient.setRequestHeaders(headers);
-            const response = await fetch(this.apiClient.getUrl(`BlurayMenus/${this.sessionId}/Updates`), {
-                headers,
+            // This answer lasts as long as the menu, so it has to be read while it arrives.
+            const response = await fetch(this.api.getUri(`BlurayMenus/${this.sessionId}/Updates`), {
+                headers: { Authorization: this.api.authorizationHeader },
                 signal: connection.signal
             });
             if (response.status === 404) {
@@ -335,7 +322,7 @@ export class BlurayMenuPlayer {
         const videoElement = dlg.querySelector('video')!;
         const closeButton = dlg.querySelector<HTMLElement>('.blurayMenu-close')!;
         screen.append(this.canvas);
-        const background = new BlurayMenuBackground(videoElement, this.item, this.apiClient);
+        const background = new BlurayMenuBackground(videoElement, this.item, this.api);
 
         const close = () => {
             if (!isClosing) {

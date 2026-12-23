@@ -5,7 +5,7 @@ import { playDiscTitle } from 'components/discMenu/discTitle';
 
 import { DvdMenuPlayer } from './dvdMenu';
 
-const { ajax } = vi.hoisted(() => ({ ajax: vi.fn() }));
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 
 vi.mock('components/dialogHelper/dialogHelper', () => ({ default: {} }));
 vi.mock('components/discMenu/discTitle', () => ({ playDiscTitle: vi.fn() }));
@@ -15,9 +15,9 @@ vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
 vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key, getCurrentLocale: () => 'de' } }));
 vi.mock('lib/jellyfin-apiclient', () => ({
     ServerConnections: {
-        getApiClient: () => ({
-            ajax,
-            getUrl: (path: string, params?: Record<string, string>) => `${path}?${new URLSearchParams(params)}`
+        getApi: () => ({
+            axiosInstance: { request },
+            getUri: (path: string, params?: Record<string, string>) => `${path}?${new URLSearchParams(params)}`
         })
     }
 }));
@@ -29,8 +29,8 @@ describe('DvdMenuPlayer', () => {
 
     /** Runs a disc that answers each request with the next of these states. */
     const run = async (...states: unknown[]) => {
-        ajax.mockImplementation(({ type }: { type: string }) => (
-            Promise.resolve(type === 'POST' ? states.shift() : undefined)
+        request.mockImplementation(({ method }: { method: string }) => (
+            Promise.resolve({ data: method === 'POST' ? states.shift() : undefined })
         ));
         await new DvdMenuPlayer({ Id: 'item' } as BaseItemDto).run();
     };
@@ -44,13 +44,13 @@ describe('DvdMenuPlayer', () => {
         await run(createTitle('movie'), createTitle('movie'));
 
         expect(playDiscTitle).toHaveBeenCalledTimes(1);
-        expect(ajax).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'DELETE' }));
+        expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'DELETE' }));
     });
 
     it('should tell the disc the viewer\'s language', async () => {
         await run(stopped);
 
-        expect(ajax).toHaveBeenCalledWith(expect.objectContaining({ url: 'Videos/item/DvdMenu?skipToMenu=true&language=de' }));
+        expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'Videos/item/DvdMenu?skipToMenu=true&language=de' }));
     });
 
     it('should play what the disc goes on with', async () => {

@@ -5,12 +5,12 @@ import { DlnaProfileType } from '@jellyfin/sdk/lib/generated-client/models/dlna-
 import { EncodingContext } from '@jellyfin/sdk/lib/generated-client/models/encoding-context';
 import { MediaStreamProtocol } from '@jellyfin/sdk/lib/generated-client/models/media-stream-protocol';
 import { getMediaInfoApi } from '@jellyfin/sdk/lib/utils/api/media-info-api';
+import { getSystemApi } from '@jellyfin/sdk/lib/utils/api/system-api';
 import type Hls from 'hls.js';
-import type { ApiClient } from 'jellyfin-apiclient';
 
+import { sendRequest } from 'components/discMenu/discMenuApi';
 import { enableHlsJsPlayer, getSavedVolume } from 'components/htmlMediaHelper';
 import loading from 'components/loading/loading';
-import { ServerConnections } from 'lib/jellyfin-apiclient';
 import appSettings from 'scripts/settings/appSettings';
 import { detectBitrate } from 'utils/bitrateTest';
 
@@ -43,18 +43,16 @@ const DEVICE_PROFILE: DeviceProfile = {
 export class BlurayMenuBackground {
     private readonly element: HTMLVideoElement;
     private readonly item: BaseItemDto;
-    private readonly apiClient: ApiClient;
     private readonly api: Api;
     private hls?: Hls;
     private video?: BlurayMenuVideo;
     private playSessionId?: string | null;
     private recoveries = 0;
 
-    constructor(element: HTMLVideoElement, item: BaseItemDto, apiClient: ApiClient) {
+    constructor(element: HTMLVideoElement, item: BaseItemDto, api: Api) {
         this.element = element;
         this.item = item;
-        this.apiClient = apiClient;
-        this.api = ServerConnections.getApi(apiClient.serverId())!;
+        this.api = api;
         element.volume = Number(getSavedVolume());
         element.addEventListener('playing', () => loading.hide());
         element.addEventListener('error', () => {
@@ -91,7 +89,6 @@ export class BlurayMenuBackground {
         const { data } = await getMediaInfoApi(this.api).getPostedPlaybackInfo({
             itemId: this.item.Id!,
             playbackInfoDto: {
-                UserId: this.apiClient.getCurrentUserId(),
                 MediaSourceId: video.MediaSourceId,
                 StartTimeTicks: video.StartPositionTicks,
                 MaxStreamingBitrate: maxBitrate,
@@ -142,7 +139,10 @@ export class BlurayMenuBackground {
         this.element.load();
 
         if (this.playSessionId) {
-            this.apiClient.stopActiveEncodings(this.playSessionId).catch((err: unknown) => {
+            sendRequest(this.api, 'DELETE', 'Videos/ActiveEncodings', {
+                deviceId: this.api.deviceInfo.id,
+                playSessionId: this.playSessionId
+            }).catch((err: unknown) => {
                 console.debug('[blurayMenu] failed to stop the encoding', err);
             });
             this.playSessionId = undefined;
@@ -172,7 +172,7 @@ export class BlurayMenuBackground {
 
     /** Finds the quality that the viewer chose, or that the connection allows. */
     private async getMaxBitrate(): Promise<number> {
-        const { IsInNetwork: isInNetwork } = await this.apiClient.getEndpointInfo();
+        const { data: { IsInNetwork: isInNetwork } } = await getSystemApi(this.api).getEndpointInfo();
         return appSettings.enableAutomaticBitrateDetection(isInNetwork, 'Video') ?
             detectBitrate(this.api, false) :
             appSettings.maxStreamingBitrate(isInNetwork, 'Video');

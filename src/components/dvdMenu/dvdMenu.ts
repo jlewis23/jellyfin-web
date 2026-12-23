@@ -1,12 +1,12 @@
+import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
-import type { ApiClient } from 'jellyfin-apiclient';
 
 import dialogHelper from 'components/dialogHelper/dialogHelper';
+import { getItemApi, sendRequest } from 'components/discMenu/discMenuApi';
 import { playDiscTitle } from 'components/discMenu/discTitle';
 import loading from 'components/loading/loading';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
-import { ServerConnections } from 'lib/jellyfin-apiclient';
 import inputManager from 'scripts/inputManager';
 
 import { type DvdMenuDirection, type DvdMenuState, getNextButton } from './dvdMenuState';
@@ -27,16 +27,12 @@ const DIRECTION_KEYS: Record<string, DvdMenuDirection> = {
 /** Shows the menus of a DVD image and plays the titles they lead to. The server runs the disc. */
 export class DvdMenuPlayer {
     private readonly item: BaseItemDto;
-    private readonly apiClient: ApiClient;
+    private readonly api: Api;
     private sessionId?: string;
 
     constructor(item: BaseItemDto) {
         this.item = item;
-        const apiClient = ServerConnections.getApiClient(item);
-        if (!apiClient) {
-            throw new Error(`No connection to server ${item.ServerId}`);
-        }
-        this.apiClient = apiClient;
+        this.api = getItemApi(item);
     }
 
     async run() {
@@ -54,11 +50,7 @@ export class DvdMenuPlayer {
     }
 
     private async post(path: string, query?: Record<string, unknown>): Promise<DvdMenuState> {
-        const state: DvdMenuState = await this.apiClient.ajax({
-            type: 'POST',
-            url: this.apiClient.getUrl(path, query),
-            dataType: 'json'
-        });
+        const state = await sendRequest<DvdMenuState>(this.api, 'POST', path, query);
         this.sessionId = state.SessionId;
         return state;
     }
@@ -74,10 +66,7 @@ export class DvdMenuPlayer {
 
     private eject() {
         if (this.sessionId) {
-            this.apiClient.ajax({
-                type: 'DELETE',
-                url: this.apiClient.getUrl(`DvdMenus/${this.sessionId}`)
-            }).catch((err: unknown) => {
+            sendRequest(this.api, 'DELETE', `DvdMenus/${this.sessionId}`).catch((err: unknown) => {
                 // The server forgets old sessions by itself.
                 console.debug('[dvdMenu] failed to end the session', err);
             });
@@ -85,9 +74,9 @@ export class DvdMenuPlayer {
     }
 
     private getPictureUrl(state: DvdMenuState, picture: 'Background' | 'Overlay', query?: Record<string, unknown>) {
-        return this.apiClient.getUrl(`DvdMenus/${state.SessionId}/Screens/${state.ScreenId}/${picture}`, {
+        return this.api.getUri(`DvdMenus/${state.SessionId}/Screens/${state.ScreenId}/${picture}`, {
             ...query,
-            ApiKey: this.apiClient.accessToken()
+            ApiKey: this.api.accessToken
         });
     }
 

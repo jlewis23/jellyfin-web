@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/naming-convention -- hls.js and browsers use these names */
+import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
-import type { ApiClient } from 'jellyfin-apiclient';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import loading from 'components/loading/loading';
@@ -17,6 +17,9 @@ vi.mock('@jellyfin/sdk/lib/utils/api/media-info-api', () => ({
             data: { PlaySessionId: 'session', MediaSources: [ { Id: 'menu', TranscodingUrl: '/video' } ] }
         })
     })
+}));
+vi.mock('@jellyfin/sdk/lib/utils/api/system-api', () => ({
+    getSystemApi: () => ({ getEndpointInfo: () => Promise.resolve({ data: { IsInNetwork: true } }) })
 }));
 vi.mock('components/htmlMediaHelper', () => ({ enableHlsJsPlayer: () => true, getSavedVolume: () => 1 }));
 vi.mock('components/loading/loading', () => ({ default: { hide: vi.fn() } }));
@@ -40,7 +43,7 @@ vi.mock('hls.js/dist/hls.js', () => ({
         }
     }
 }));
-vi.mock('lib/jellyfin-apiclient', () => ({ ServerConnections: { getApi: () => ({ getUri: (url: string) => url }) } }));
+vi.mock('lib/jellyfin-apiclient', () => ({ ServerConnections: {} }));
 vi.mock('scripts/settings/appSettings', () => ({
     default: { enableAutomaticBitrateDetection: () => false, maxStreamingBitrate: () => 1 }
 }));
@@ -48,7 +51,7 @@ vi.mock('utils/bitrateTest', () => ({ detectBitrate: () => Promise.resolve(1) })
 
 describe('BlurayMenuBackground', () => {
     const video = { Number: 1, MediaSourceId: 'menu', RunTimeTicks: 10, StartPositionTicks: 0, IsTitle: false };
-    const stopActiveEncodings = vi.fn(() => Promise.resolve());
+    const request = vi.fn(() => Promise.resolve({}));
     let element: HTMLVideoElement;
     let background: BlurayMenuBackground;
 
@@ -58,11 +61,10 @@ describe('BlurayMenuBackground', () => {
         element.play = vi.fn(() => Promise.resolve());
         element.load = vi.fn();
         background = new BlurayMenuBackground(element, { Id: 'item' } as BaseItemDto, {
-            serverId: () => 'server',
-            getCurrentUserId: () => 'user',
-            getEndpointInfo: () => Promise.resolve({ IsInNetwork: true }),
-            stopActiveEncodings
-        } as unknown as ApiClient);
+            deviceInfo: { id: 'device' },
+            axiosInstance: { request },
+            getUri: (url: string, params?: Record<string, string>) => `${url}?${new URLSearchParams(params)}`
+        } as unknown as Api);
         await background.play(video);
         vi.mocked(loading.hide).mockReset();
         vi.mocked(element.play).mockReset().mockResolvedValue(undefined);
@@ -92,7 +94,10 @@ describe('BlurayMenuBackground', () => {
 
         expect(players[0].startLoad).toHaveBeenCalledTimes(3);
         expect(players[0].destroy).toHaveBeenCalled();
-        expect(stopActiveEncodings).toHaveBeenCalledWith('session');
+        expect(request).toHaveBeenCalledWith(expect.objectContaining({
+            method: 'DELETE',
+            url: 'Videos/ActiveEncodings?deviceId=device&playSessionId=session'
+        }));
 
         await background.play({ ...video, Number: 2 });
         expect(players).toHaveLength(2);

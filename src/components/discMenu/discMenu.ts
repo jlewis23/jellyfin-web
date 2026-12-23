@@ -1,10 +1,12 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
+import { isAxiosError } from 'axios';
 
 import { BlurayMenuPlayer, isBlurayMenuSupported } from 'components/blurayMenu/blurayMenu';
 import { DvdMenuPlayer } from 'components/dvdMenu/dvdMenu';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
-import { ServerConnections } from 'lib/jellyfin-apiclient';
+
+import { getItemApi, sendRequest } from './discMenuApi';
 
 let isOpen = false;
 
@@ -27,9 +29,8 @@ export async function hasDiscMenu(item: BaseItemDto): Promise<boolean> {
     }
 
     // Blu-ray menus need software that not every server has.
-    const apiClient = ServerConnections.getApiClient(item);
     try {
-        return await apiClient?.getJSON(apiClient.getUrl('BlurayMenus/Support')) === true;
+        return await sendRequest(getItemApi(item), 'GET', 'BlurayMenus/Support') === true;
     } catch (err) {
         console.debug('[discMenu] the server does not know about Blu-ray menus', err);
         return false;
@@ -51,7 +52,7 @@ export async function showDiscMenu(item: BaseItemDto) {
     } catch (err) {
         console.error('[discMenu] failed to show the disc menu', err);
         // The server only runs a few Blu-ray menus at a time.
-        const isServerBusy = (err as Response | undefined)?.status === 503;
+        const isServerBusy = isAxiosError(err) && err.response?.status === 503;
         toast(globalize.translate(isServerBusy ? 'DiscMenuServerBusy' : 'ErrorDefault'));
     } finally {
         isOpen = false;

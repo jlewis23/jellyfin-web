@@ -1,4 +1,5 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import toast from 'components/toast/toast';
@@ -20,6 +21,7 @@ vi.mock('lib/jellyfin-apiclient', () => ({ ServerConnections: {} }));
 
 describe('showDiscMenu', () => {
     const disc = { IsoType: 'BluRay' } as BaseItemDto;
+    const createError = (status: number) => new AxiosError('failed', undefined, undefined, undefined, { status } as AxiosResponse);
 
     beforeEach(() => {
         run.mockReset();
@@ -27,9 +29,9 @@ describe('showDiscMenu', () => {
     });
 
     it.each([
-        [ new Response(null, { status: 503 }), 'DiscMenuServerBusy' ],
-        [ new Response(null, { status: 404 }), 'ErrorDefault' ],
-        [ undefined, 'ErrorDefault' ]
+        [ createError(503), 'DiscMenuServerBusy' ],
+        [ createError(404), 'ErrorDefault' ],
+        [ new Error('failed'), 'ErrorDefault' ]
     ])('should tell why the menu can\'t open', async (error, text) => {
         run.mockRejectedValue(error);
         await showDiscMenu(disc);

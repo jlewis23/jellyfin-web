@@ -1,5 +1,6 @@
 /* eslint-disable compat/compat -- isBlurayMenuSupported checks for these */
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import dialogHelper from 'components/dialogHelper/dialogHelper';
@@ -8,8 +9,8 @@ import toast from 'components/toast/toast';
 
 import { BlurayMenuPlayer } from './blurayMenu';
 
-const { ajax, playBackground, dialogs } = vi.hoisted(() => ({
-    ajax: vi.fn(),
+const { request, playBackground, dialogs } = vi.hoisted(() => ({
+    request: vi.fn(),
     playBackground: vi.fn(),
     dialogs: [] as HTMLElement[]
 }));
@@ -34,10 +35,9 @@ vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
 vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key, getCurrentLocale: () => 'de' } }));
 vi.mock('lib/jellyfin-apiclient', () => ({
     ServerConnections: {
-        getApiClient: () => ({
-            ajax,
-            getUrl: (path: string, params?: Record<string, string>) => `${path}?${new URLSearchParams(params)}`,
-            setRequestHeaders: () => undefined
+        getApi: () => ({
+            axiosInstance: { request },
+            getUri: (path: string, params?: Record<string, string>) => `${path}?${new URLSearchParams(params)}`
         })
     }
 }));
@@ -124,11 +124,11 @@ describe('BlurayMenuPlayer', () => {
             }
         };
 
-        ajax.mockImplementation(({ url }: { url: string }) => {
+        request.mockImplementation(({ url }: { url: string }) => {
             if (/\/(Menu|TitleEnded)\?/.test(url)) {
                 show();
             }
-            return Promise.resolve({ SessionId: 'session' });
+            return Promise.resolve({ data: { SessionId: 'session' } });
         });
         const player = new BlurayMenuPlayer({ Id: 'item' } as BaseItemDto).run();
         show();
@@ -149,13 +149,13 @@ describe('BlurayMenuPlayer', () => {
         await vi.advanceTimersByTimeAsync(0);
     };
 
-    const getRequests = (type: string) => ajax.mock.calls.map(([ request ]) => request).filter(r => r.type === type).map(r => r.url);
+    const getRequests = (method: string) => request.mock.calls.map(([ config ]) => config).filter(r => r.method === method).map(r => r.url);
 
     beforeEach(() => {
         server = new FakeServer();
         vi.stubGlobal('fetch', server.fetch);
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-        for (const mock of [ playDiscTitle, toast, ajax, playBackground ]) {
+        for (const mock of [ playDiscTitle, toast, request, playBackground ]) {
             vi.mocked(mock).mockReset();
         }
         playBackground.mockResolvedValue(undefined);
@@ -171,7 +171,7 @@ describe('BlurayMenuPlayer', () => {
         await run([ movie ], [ movie ]);
 
         expect(playDiscTitle).toHaveBeenCalledTimes(1);
-        expect(ajax).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'DELETE' }));
+        expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'DELETE' }));
     });
 
     it('should play a title again if its menu showed in between', async () => {
@@ -285,7 +285,7 @@ describe('BlurayMenuPlayer', () => {
 
     it('should leave out a key that doesn\'t arrive', async () => {
         const onEnd = await open(menu);
-        ajax.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        request.mockRejectedValueOnce(new AxiosError('Network Error'));
         await press('ArrowUp');
         await press('Enter');
 
@@ -295,7 +295,7 @@ describe('BlurayMenuPlayer', () => {
 
     it('should close if a key arrives after the menu has ended', async () => {
         const onEnd = await open(menu);
-        ajax.mockRejectedValueOnce(new Response(null, { status: 404 }));
+        request.mockRejectedValueOnce(new AxiosError('failed', undefined, undefined, undefined, { status: 404 } as AxiosResponse));
         await press('ArrowUp');
 
         expect(onEnd).toHaveBeenCalled();
@@ -303,7 +303,7 @@ describe('BlurayMenuPlayer', () => {
 
     it('should try again until the server knows that a title has ended', async () => {
         vi.mocked(playDiscTitle).mockImplementationOnce(() => {
-            ajax.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(undefined);
+            request.mockRejectedValueOnce(new AxiosError('Network Error')).mockRejectedValueOnce(new AxiosError('timeout'));
             return Promise.resolve({ hasEnded: true, positionTicks: 9 });
         });
         const onEnd = await open(movie);
