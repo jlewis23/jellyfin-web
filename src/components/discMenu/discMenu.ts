@@ -50,7 +50,9 @@ export async function showDiscMenu(item: BaseItemDto) {
         await (item.IsoType === 'BluRay' ? new BlurayMenuPlayer(item) : new DvdMenuPlayer(item)).run();
     } catch (err) {
         console.error('[discMenu] failed to show the disc menu', err);
-        toast(globalize.translate('ErrorDefault'));
+        // The server only runs a few Blu-ray menus at a time.
+        const isServerBusy = (err as Response | undefined)?.status === 503;
+        toast(globalize.translate(isServerBusy ? 'DiscMenuServerBusy' : 'ErrorDefault'));
     } finally {
         isOpen = false;
     }
