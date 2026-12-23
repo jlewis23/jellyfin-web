@@ -9,6 +9,7 @@ import type Hls from 'hls.js';
 import type { ApiClient } from 'jellyfin-apiclient';
 
 import { enableHlsJsPlayer, getSavedVolume } from 'components/htmlMediaHelper';
+import loading from 'components/loading/loading';
 import { ServerConnections } from 'lib/jellyfin-apiclient';
 import appSettings from 'scripts/settings/appSettings';
 import { detectBitrate } from 'utils/bitrateTest';
@@ -16,6 +17,9 @@ import { detectBitrate } from 'utils/bitrateTest';
 import type { BlurayMenuVideo } from './blurayMenuMessages';
 
 const TICKS_PER_SECOND = 10_000_000;
+
+/** How often to go on after an error that stopped the video. hls.js tries a few times by itself before each. */
+const MAX_RECOVERIES = 3;
 
 /** Every browser plays this. */
 const DEVICE_PROFILE: DeviceProfile = {
@@ -44,6 +48,7 @@ export class BlurayMenuBackground {
     private hls?: Hls;
     private video?: BlurayMenuVideo;
     private playSessionId?: string | null;
+    private recoveries = 0;
 
     constructor(element: HTMLVideoElement, item: BaseItemDto, apiClient: ApiClient) {
         this.element = element;
@@ -51,6 +56,14 @@ export class BlurayMenuBackground {
         this.apiClient = apiClient;
         this.api = ServerConnections.getApi(apiClient.serverId())!;
         element.volume = Number(getSavedVolume());
+        element.addEventListener('playing', () => loading.hide());
+        element.addEventListener('error', () => {
+            // Going on to another video can count as an error, too.
+            const { error } = element;
+            if (error && error.code !== error.MEDIA_ERR_ABORTED) {
+                this.recover(true);
+            }
+        });
         element.addEventListener('ended', () => {
             if (this.video?.LoopPositionTicks != null) {
                 element.currentTime = this.video.LoopPositionTicks / TICKS_PER_SECOND;
@@ -99,7 +112,17 @@ export class BlurayMenuBackground {
 
         this.playSessionId = data.PlaySessionId;
         if (enableHlsJsPlayer(video.RunTimeTicks, 'Video')) {
+            this.recoveries = 0;
             this.hls = new HlsPlayer({ startPosition: position, manifestLoadingTimeOut: 20_000 });
+            this.hls.on(HlsPlayer.Events.ERROR, (_e, { type, details, fatal }) => {
+                console.warn('[blurayMenu] the background has an error', details, fatal);
+                if (fatal) {
+                    this.recover(type === HlsPlayer.ErrorTypes.MEDIA_ERROR);
+                } else {
+                    // The viewer can use the menu while hls.js tries again.
+                    loading.hide();
+                }
+            });
             this.hls.loadSource(this.api.getUri(url));
             this.hls.attachMedia(this.element);
         } else {
@@ -126,6 +149,27 @@ export class BlurayMenuBackground {
         }
     }
 
+    /**
+     * Goes on after an error that stopped the video, if possible. The menu works without it, too.
+     * @param isMediaError Whether the browser couldn't play it, rather than that it didn't arrive.
+     */
+    private recover(isMediaError: boolean) {
+        loading.hide();
+        if (!this.hls) {
+            return;
+        }
+
+        if (++this.recoveries > MAX_RECOVERIES) {
+            console.error('[blurayMenu] gave up on the background');
+            this.stop();
+        } else if (isMediaError) {
+            this.hls.recoverMediaError();
+            void this.start();
+        } else {
+            this.hls.startLoad();
+        }
+    }
+
     /** Finds the quality that the viewer chose, or that the connection allows. */
     private async getMaxBitrate(): Promise<number> {
         const { IsInNetwork: isInNetwork } = await this.apiClient.getEndpointInfo();
@@ -145,7 +189,7 @@ export class BlurayMenuBackground {
 
             // Browsers may only allow sound after a click on the page.
             this.element.muted = true;
-            await this.element.play().catch(() => undefined);
+            await this.element.play().catch(() => loading.hide());
         }
     }
 }

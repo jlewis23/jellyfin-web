@@ -432,7 +432,6 @@ export class BlurayMenuPlayer {
         dlg.addEventListener('pointermove', showPad);
         dlg.addEventListener('pointerdown', showPad);
         closeButton.addEventListener('click', close);
-        videoElement.addEventListener('playing', () => loading.hide());
         inputManager.on(dlg, onCommand);
         loading.show();
         try {
