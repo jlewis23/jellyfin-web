@@ -225,6 +225,11 @@ describe('BlurayMenuPlayer', () => {
         ]);
     });
 
+    it('should show nothing of its own until the menu\'s video starts', async () => {
+        await open(menu);
+        expect(dialogs.at(-1)!.querySelector('video')!.poster).toMatch(/^data:image/);
+    });
+
     it('should go on after a network failure', async () => {
         const onEnd = await open(menu);
         server.disconnect();

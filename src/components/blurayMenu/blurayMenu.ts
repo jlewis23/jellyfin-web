@@ -29,6 +29,9 @@ const MAX_SILENCE = 40_000;
 const RECONNECT_TIME = 30_000;
 const RECONNECT_INTERVAL = 1000;
 
+/** A transparent picture. Without one, Android apps show a large placeholder until a video starts. */
+const EMPTY_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 /** How many pictures may fail to draw before the menu closes. After each, a new connection brings the whole picture again. */
 const MAX_DRAWING_FAILURES = 3;
 
@@ -292,7 +295,7 @@ export class BlurayMenuPlayer {
 
         const dialog = new MenuDialog('blurayMenu', `
             <div class="blurayMenu-screen" tabindex="-1">
-                <video class="blurayMenu-picture" playsinline></video>
+                <video class="blurayMenu-picture" poster="${EMPTY_POSTER}" playsinline></video>
             </div>
             ${getMenuButtonsHtml()}`);
         const dlg = dialog.element;
