@@ -41,7 +41,10 @@ export class DvdMenuPlayer {
 
     async run() {
         try {
-            let state: DvdMenuState | null = await this.load(() => this.post(`Videos/${this.item.Id}/DvdMenu`, { skipToMenu: true }));
+            let state: DvdMenuState | null = await this.load(() => this.post(`Videos/${this.item.Id}/DvdMenu`, {
+                skipToMenu: true,
+                language: globalize.getCurrentLocale()
+            }));
             while (state && state.Type !== 'Stopped') {
                 state = state.Type === 'Menu' ? await this.showMenu(state) : await this.playTitle(state);
             }

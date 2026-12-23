@@ -97,7 +97,7 @@ export class BlurayMenuPlayer {
             loading.show();
             const session: { SessionId: string } = await this.apiClient.ajax({
                 type: 'POST',
-                url: this.apiClient.getUrl(`Videos/${this.item.Id}/BlurayMenu`),
+                url: this.apiClient.getUrl(`Videos/${this.item.Id}/BlurayMenu`, { language: globalize.getCurrentLocale() }),
                 dataType: 'json'
             });
             this.sessionId = session.SessionId;

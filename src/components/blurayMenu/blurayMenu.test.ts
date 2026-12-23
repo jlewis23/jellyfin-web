@@ -31,7 +31,7 @@ vi.mock('components/discMenu/discTitle', () => ({ playDiscTitle: vi.fn() }));
 vi.mock('components/loading/loading', () => ({ default: { show: vi.fn(), hide: vi.fn() } }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
 vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
-vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key } }));
+vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key, getCurrentLocale: () => 'de' } }));
 vi.mock('lib/jellyfin-apiclient', () => ({
     ServerConnections: {
         getApiClient: () => ({
@@ -192,7 +192,7 @@ describe('BlurayMenuPlayer', () => {
         expect(playDiscTitle).toHaveBeenCalledTimes(2);
     });
 
-    it('should tell the disc how titles ended', async () => {
+    it('should tell the disc the viewer\'s language, and how titles ended', async () => {
         vi.mocked(playDiscTitle)
             .mockResolvedValueOnce({ hasEnded: true, positionTicks: 9 })
             .mockResolvedValueOnce({ hasEnded: false, positionTicks: 5 })
@@ -200,7 +200,7 @@ describe('BlurayMenuPlayer', () => {
         await run([ movie ], [ menu, movie ], [ menu, movie ]);
 
         expect(getRequests('POST')).toEqual([
-            'Videos/item/BlurayMenu?',
+            'Videos/item/BlurayMenu?language=de',
             'BlurayMenus/session/TitleEnded?number=1',
             'BlurayMenus/session/Menu?number=3&positionTicks=5'
         ]);

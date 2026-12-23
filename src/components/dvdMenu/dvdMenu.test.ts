@@ -12,9 +12,14 @@ vi.mock('components/discMenu/discTitle', () => ({ playDiscTitle: vi.fn() }));
 vi.mock('components/loading/loading', () => ({ default: { show: vi.fn(), hide: vi.fn() } }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
 vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
-vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key } }));
+vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key, getCurrentLocale: () => 'de' } }));
 vi.mock('lib/jellyfin-apiclient', () => ({
-    ServerConnections: { getApiClient: () => ({ ajax, getUrl: (path: string) => path }) }
+    ServerConnections: {
+        getApiClient: () => ({
+            ajax,
+            getUrl: (path: string, params?: Record<string, string>) => `${path}?${new URLSearchParams(params)}`
+        })
+    }
 }));
 vi.mock('scripts/inputManager', () => ({ default: {} }));
 
@@ -40,6 +45,12 @@ describe('DvdMenuPlayer', () => {
 
         expect(playDiscTitle).toHaveBeenCalledTimes(1);
         expect(ajax).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'DELETE' }));
+    });
+
+    it('should tell the disc the viewer\'s language', async () => {
+        await run(stopped);
+
+        expect(ajax).toHaveBeenCalledWith(expect.objectContaining({ url: 'Videos/item/DvdMenu?skipToMenu=true&language=de' }));
     });
 
     it('should play what the disc goes on with', async () => {
