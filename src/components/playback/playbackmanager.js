@@ -261,7 +261,7 @@ function enableIntros(item) {
 }
 
 function getIntros(firstItem, apiClient, options) {
-    if (options.startPositionTicks || options.startIndex || options.fullscreen === false || !enableIntros(firstItem) || !userSettings.enableCinemaMode()) {
+    if (options.isDiscTitle || options.startPositionTicks || options.startIndex || options.fullscreen === false || !enableIntros(firstItem) || !userSettings.enableCinemaMode()) {
         return Promise.resolve({
             Items: []
         });
@@ -2145,6 +2145,11 @@ export class PlaybackManager {
 
             if (options.fullscreen) {
                 loading.show();
+            }
+
+            // A disc's menu decides by itself what comes before and after a title.
+            if (options.isDiscTitle) {
+                return playWithIntros(options.items, options);
             }
 
             let { items } = options;

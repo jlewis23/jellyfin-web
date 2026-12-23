@@ -106,6 +106,7 @@ export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promis
 
     try {
         stopInfo = await playUntilStopped({
+            isDiscTitle: true,
             // The item's chapters and thumbnails are those of the main title.
             items: [ isMainTitle ? item : { ...item, Chapters: [], Trickplay: null } ],
             mediaSourceId: title.MediaSourceId,

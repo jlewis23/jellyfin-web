@@ -49,13 +49,14 @@ describe('playDiscTitle', () => {
         expect(await ended).toEqual({ hasEnded: true, positionTicks: 99 * SECOND });
     });
 
-    it('should play the title without the main title\'s chapters', async () => {
+    it('should play the title by itself, without the main title\'s chapters', async () => {
         await play(() => {
             start();
             stop(40);
         });
 
         expect(playbackManager.play).toHaveBeenCalledWith(expect.objectContaining({
+            isDiscTitle: true,
             items: [ expect.objectContaining({ Id: 'disc', Chapters: [] }) ],
             mediaSourceId: 'title',
             startPositionTicks: 20 * SECOND
