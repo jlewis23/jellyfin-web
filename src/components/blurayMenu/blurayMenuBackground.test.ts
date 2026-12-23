@@ -8,7 +8,7 @@ import loading from 'components/loading/loading';
 import { BlurayMenuBackground } from './blurayMenuBackground';
 
 const { players } = vi.hoisted(() => ({
-    players: [] as { fail: (type: string, fatal: boolean) => void, startLoad: () => void, recoverMediaError: () => void, destroy: () => void }[]
+    players: [] as { fail: (type: string, fatal: boolean) => void, startLoad: (position: number) => void, recoverMediaError: () => void, destroy: () => void }[]
 }));
 
 vi.mock('@jellyfin/sdk/lib/utils/api/media-info-api', () => ({
@@ -85,6 +85,17 @@ describe('BlurayMenuBackground', () => {
         expect(players[0].recoverMediaError).toHaveBeenCalledTimes(1);
         expect(element.play).toHaveBeenCalledTimes(1);
         expect(loading.hide).toHaveBeenCalledTimes(2);
+    });
+
+    it('should go on from where the video was, or was to start', async () => {
+        background.stop();
+        await background.play({ ...video, StartPositionTicks: 600_000_000 });
+        players[1].fail('networkError', true);
+        expect(players[1].startLoad).toHaveBeenLastCalledWith(60);
+
+        Object.defineProperty(element, 'currentTime', { value: 75 });
+        players[1].fail('networkError', true);
+        expect(players[1].startLoad).toHaveBeenLastCalledWith(75);
     });
 
     it('should give up after a few errors, but try again for the next video', async () => {

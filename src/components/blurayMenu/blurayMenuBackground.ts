@@ -166,7 +166,8 @@ export class BlurayMenuBackground {
             this.hls.recoverMediaError();
             void this.start();
         } else {
-            this.hls.startLoad();
+            // Without a position, a video that has yet to start would do so at its very beginning.
+            this.hls.startLoad(this.element.currentTime || this.video!.StartPositionTicks / TICKS_PER_SECOND);
         }
     }
 
