@@ -25,7 +25,11 @@ vi.mock('components/dialogHelper/dialogHelper', () => ({
         open: (dlg: HTMLElement) => new Promise(resolve => {
             dlg.addEventListener('close', resolve);
         }),
-        close: vi.fn((dlg: HTMLElement) => dlg.dispatchEvent(new CustomEvent('close')))
+        // As the real one, this tells at once that the dialog closes.
+        close: vi.fn((dlg: HTMLElement) => {
+            dlg.dispatchEvent(new CustomEvent('closing'));
+            dlg.dispatchEvent(new CustomEvent('close'));
+        })
     }
 }));
 vi.mock('components/discMenu/discTitle', () => ({ playDiscTitle: vi.fn() }));
@@ -352,16 +356,32 @@ describe('BlurayMenuPlayer', () => {
 
     it('should not start a title that arrives while the viewer closes the menu', async () => {
         const onEnd = await open(menu);
-        vi.mocked(dialogHelper.close).mockImplementationOnce(dlg => {
+        vi.mocked(dialogHelper.close).mockClear().mockImplementationOnce(dlg => {
+            dlg.dispatchEvent(new CustomEvent('closing'));
             setTimeout(() => dlg.dispatchEvent(new CustomEvent('close')), 200);
         });
         await press('Escape');
         server.showVideo(movie);
+        await press('Escape');
         await vi.advanceTimersByTimeAsync(200);
 
+        expect(dialogHelper.close).toHaveBeenCalledTimes(1);
         expect(playDiscTitle).not.toHaveBeenCalled();
         expect(onEnd).toHaveBeenCalled();
         expect(getRequests('DELETE')).toHaveLength(1);
+    });
+
+    it('should not start a title that arrives while the browser\'s back button closes the menu', async () => {
+        const onEnd = await open(menu);
+        const dlg = dialogs.at(-1)!;
+        dlg.dispatchEvent(new CustomEvent('closing'));
+        server.showVideo(movie);
+        await vi.advanceTimersByTimeAsync(200);
+        dlg.dispatchEvent(new CustomEvent('close'));
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(playDiscTitle).not.toHaveBeenCalled();
+        expect(onEnd).toHaveBeenCalled();
     });
 });
 

@@ -3,7 +3,6 @@ import escapeHtml from 'escape-html';
 import { history } from 'RootAppRouter';
 
 import { PlaybackManagerEvent } from 'apps/legacy/features/playback/constants/playbackManagerEvent';
-import dialogHelper from 'components/dialogHelper/dialogHelper';
 import loading from 'components/loading/loading';
 import { playbackManager } from 'components/playback/playbackmanager';
 import { appRouter } from 'components/router/appRouter';
@@ -12,6 +11,7 @@ import globalize from 'lib/globalize';
 import Events, { type Event } from 'utils/events';
 
 import { waitForDialogs } from './discTitle';
+import { MenuDialog } from './menuDialog';
 import { getMenuButtonsHtml, listenToMenuKeys, type MenuKey } from './menuKeys';
 
 import './discMenuRemote.scss';
@@ -207,55 +207,36 @@ export class DiscMenuRemote {
 
     /** Shows the remote until the TV leaves the menu. If the viewer closes it, that closes the menu, too. */
     private async showRemote() {
-        let isClosing = false;
         let isMenuOpen = true;
 
-        const dlg = dialogHelper.createDialog({
-            size: 'fullscreen',
-            removeOnClose: true,
-            scrollY: false,
-            autoFocus: false,
-            entryAnimation: 'fadein'
-        });
-        dlg.classList.add('discMenuRemote');
-        dlg.setAttribute('role', 'dialog');
-        dlg.setAttribute('aria-label', globalize.translate('DiscMenu'));
-        // Keeps the focus after a click beside the keys, which a keyboard needs.
-        dlg.tabIndex = -1;
-
         const playerInfo = playbackManager.getPlayerInfo();
-        dlg.innerHTML = `
+        const dialog = new MenuDialog('discMenuRemote', `
             <h1>${escapeHtml(this.item.Name ?? '')}</h1>
             <div class="discMenuRemote-device secondaryText">
                 <span class="material-icons cast_connected" aria-hidden="true"></span>
                 ${escapeHtml(playerInfo?.deviceName || playerInfo?.name || '')}
             </div>
-            ${getMenuButtonsHtml()}`;
-
-        const close = () => {
-            if (!isClosing) {
-                isClosing = true;
-                dialogHelper.close(dlg);
-            }
-        };
+            ${getMenuButtonsHtml()}`);
+        const dlg = dialog.element;
+        // Keeps the focus after a click beside the keys, which a keyboard needs.
+        dlg.tabIndex = -1;
 
         const press = (key: MenuKey) => {
-            if (!isClosing) {
+            if (!dialog.isClosing) {
                 this.player.sendCommand({ Name: KEY_COMMANDS[key] });
             }
         };
 
-        const stopListening = listenToMenuKeys(dlg, dlg, press, close);
+        const stopListening = listenToMenuKeys(dlg, dlg, press, () => dialog.close());
         try {
-            const closed = dialogHelper.open(dlg);
+            const closed = dialog.open();
             dlg.focus();
             void this.waitWhile('Menu').then(() => {
                 isMenuOpen = false;
-                close();
+                dialog.close();
             });
             await closed;
         } finally {
-            isClosing = true;
             stopListening();
         }
 

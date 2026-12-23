@@ -1,9 +1,9 @@
 import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
 
-import dialogHelper from 'components/dialogHelper/dialogHelper';
 import { getItemApi, sendRequest } from 'components/discMenu/discMenuApi';
 import { playDiscTitle } from 'components/discMenu/discTitle';
+import { MenuDialog } from 'components/discMenu/menuDialog';
 import loading from 'components/loading/loading';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
@@ -90,19 +90,8 @@ export class DvdMenuPlayer {
         let selected = 0;
         let isBusy = false;
 
-        const dlg = dialogHelper.createDialog({
-            size: 'fullscreen',
-            removeOnClose: true,
-            scrollY: false,
-            autoFocus: false,
-            entryAnimation: 'fadein'
-        });
-        dlg.classList.add('dvdMenu');
-        dlg.setAttribute('role', 'dialog');
-        dlg.setAttribute('aria-label', globalize.translate('DiscMenu'));
-
         const closeLabel = globalize.translate('ButtonClose');
-        dlg.innerHTML = `
+        const dialog = new MenuDialog('dvdMenu', `
             <div class="dvdMenu-screen">
                 <img class="dvdMenu-picture dvdMenu-background" alt="">
                 <img class="dvdMenu-picture dvdMenu-overlay" alt="">
@@ -110,7 +99,8 @@ export class DvdMenuPlayer {
             </div>
             <button type="button" is="paper-icon-button-light" class="dvdMenu-close autoSize" title="${closeLabel}" aria-label="${closeLabel}">
                 <span class="material-icons close" aria-hidden="true"></span>
-            </button>`;
+            </button>`);
+        const dlg = dialog.element;
 
         const screen = dlg.querySelector<HTMLElement>('.dvdMenu-screen')!;
         const background = dlg.querySelector<HTMLImageElement>('.dvdMenu-background')!;
@@ -130,7 +120,7 @@ export class DvdMenuPlayer {
         };
 
         const press = async (number: number) => {
-            if (isBusy) {
+            if (isBusy || dialog.isClosing) {
                 return;
             }
 
@@ -146,16 +136,23 @@ export class DvdMenuPlayer {
                     })
                 ]);
 
+                if (dialog.isClosing) {
+                    // The viewer closed the menu before the answer came.
+                    return;
+                }
+
                 if (next.Type === 'Menu') {
                     render(next);
                 } else {
                     result = next;
-                    dialogHelper.close(dlg);
+                    dialog.close();
                 }
             } catch (err) {
                 console.error('[dvdMenu] failed to press button', err);
-                toast(globalize.translate('ErrorDefault'));
-                dialogHelper.close(dlg);
+                if (!dialog.isClosing) {
+                    toast(globalize.translate('ErrorDefault'));
+                    dialog.close();
+                }
             } finally {
                 isBusy = false;
                 dlg.classList.remove('dvdMenu-busy');
@@ -231,7 +228,7 @@ export class DvdMenuPlayer {
             if (direction) {
                 move(direction);
             } else if (e.key === 'Escape') {
-                dialogHelper.close(dlg);
+                dialog.close();
             } else {
                 return;
             }
@@ -250,14 +247,14 @@ export class DvdMenuPlayer {
             } else if (command === 'back') {
                 e.preventDefault();
                 e.stopPropagation();
-                dialogHelper.close(dlg);
+                dialog.close();
             }
         };
 
-        closeButton.addEventListener('click', () => dialogHelper.close(dlg));
+        closeButton.addEventListener('click', () => dialog.close());
         inputManager.on(dlg, onCommand);
         try {
-            const closed = dialogHelper.open(dlg);
+            const closed = dialog.open();
             render(state);
             await closed;
         } finally {

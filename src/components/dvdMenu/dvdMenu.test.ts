@@ -1,13 +1,26 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { playDiscTitle } from 'components/discMenu/discTitle';
+import toast from 'components/toast/toast';
 
 import { DvdMenuPlayer } from './dvdMenu';
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+const { request, closeDialog } = vi.hoisted(() => ({ request: vi.fn(), closeDialog: vi.fn() }));
 
-vi.mock('components/dialogHelper/dialogHelper', () => ({ default: {} }));
+vi.mock('components/dialogHelper/dialogHelper', () => ({
+    default: {
+        createDialog: () => document.createElement('div'),
+        open: (dlg: HTMLElement) => new Promise(resolve => {
+            document.body.append(dlg);
+            dlg.addEventListener('close', () => {
+                dlg.remove();
+                resolve(undefined);
+            });
+        }),
+        close: closeDialog
+    }
+}));
 vi.mock('components/discMenu/discTitle', () => ({ playDiscTitle: vi.fn() }));
 vi.mock('components/loading/loading', () => ({ default: { show: vi.fn(), hide: vi.fn() } }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
@@ -21,22 +34,76 @@ vi.mock('lib/jellyfin-apiclient', () => ({
         })
     }
 }));
-vi.mock('scripts/inputManager', () => ({ default: {} }));
+vi.mock('scripts/inputManager', () => ({
+    default: {
+        on: (element: HTMLElement, callback: EventListener) => element.addEventListener('command', callback),
+        off: (element: HTMLElement, callback: EventListener) => element.removeEventListener('command', callback)
+    }
+}));
+
+/** How long a dialog takes to close. */
+const CLOSING_TIME = 220;
 
 describe('DvdMenuPlayer', () => {
     const createTitle = (source: string) => ({ SessionId: 'session', Type: 'Title', MediaSourceId: source });
     const stopped = { SessionId: 'session', Type: 'Stopped' };
+    const button = { Left: 0, Top: 0, Width: 10, Height: 10, PressOnSelect: false, ButtonUp: 1, ButtonDown: 2, ButtonLeft: 0, ButtonRight: 0 };
+    const menu = {
+        SessionId: 'session',
+        Type: 'Menu',
+        ScreenId: '1',
+        Width: 720,
+        Height: 480,
+        AspectRatio: 1.33,
+        Buttons: [ button, button ],
+        SelectedButton: 1
+    };
+
+    /** The answers to come. A function makes one later. */
+    let answers: unknown[];
 
     /** Runs a disc that answers each request with the next of these states. */
     const run = async (...states: unknown[]) => {
-        request.mockImplementation(({ method }: { method: string }) => (
-            Promise.resolve({ data: method === 'POST' ? states.shift() : undefined })
-        ));
+        answers = states;
         await new DvdMenuPlayer({ Id: 'item' } as BaseItemDto).run();
     };
 
+    /** Opens the menu and lets it run by itself. */
+    const open = async (...states: unknown[]) => {
+        vi.useFakeTimers();
+        const onEnd = vi.fn();
+        void run(...states).then(onEnd);
+        await vi.advanceTimersByTimeAsync(0);
+        return onEnd;
+    };
+
+    /** Waits until everything is done that takes a while, such as closing a dialog. */
+    const settle = () => vi.advanceTimersByTimeAsync(1000);
+
+    const getMenu = () => document.querySelector<HTMLElement>('.dvdMenu');
+    const press = (key: string) => getMenu()!.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    const click = (selector: string) => getMenu()!.querySelector<HTMLElement>(selector)!.click();
+    const command = (name: string) => getMenu()!.dispatchEvent(new CustomEvent('command', { detail: { command: name } }));
+
+    const getUrls = (method: string) => request.mock.calls.map(([ config ]) => config).filter(r => r.method === method).map(r => r.url);
+
     beforeEach(() => {
+        document.body.innerHTML = '';
         vi.mocked(playDiscTitle).mockReset();
+        vi.mocked(toast).mockReset();
+        request.mockReset().mockImplementation(async ({ method }: { method: string }) => {
+            const answer = method === 'POST' ? answers.shift() : undefined;
+            return { data: typeof answer === 'function' ? await answer() : answer };
+        });
+        // As the real one, this tells at once that the dialog closes.
+        closeDialog.mockReset().mockImplementation((dlg: HTMLElement) => {
+            dlg.dispatchEvent(new CustomEvent('closing'));
+            setTimeout(() => dlg.dispatchEvent(new CustomEvent('close')), CLOSING_TIME);
+        });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
     });
 
     it('should stop if the viewer leaves a title of a disc without a menu', async () => {
@@ -61,5 +128,91 @@ describe('DvdMenuPlayer', () => {
         await run(createTitle('trailer'), createTitle('movie'), createTitle('movie'), stopped);
 
         expect(playDiscTitle).toHaveBeenCalledTimes(3);
+    });
+
+    it('should play the title of a button and come back to the menu', async () => {
+        vi.mocked(playDiscTitle).mockResolvedValue({ hasEnded: true, positionTicks: 9 });
+        const onEnd = await open(menu, createTitle('movie'), menu);
+        click('.dvdMenu-button:nth-child(2)');
+        await settle();
+
+        expect(getUrls('POST').slice(1)).toEqual([ 'DvdMenus/session/Buttons/2?', 'DvdMenus/session/TitleEnded?' ]);
+        expect(playDiscTitle).toHaveBeenCalledTimes(1);
+        expect(getMenu()).not.toBeNull();
+        expect(onEnd).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [ 'the keyboard', () => press('Escape') ],
+        [ 'a remote control', () => command('back') ],
+        [ 'the close button', () => click('.dvdMenu-close') ]
+    ])('should close only once, however often the viewer asks for it with %s', async (_device, close) => {
+        const onEnd = await open(menu);
+        close();
+        await vi.advanceTimersByTimeAsync(CLOSING_TIME / 2);
+        close();
+        await settle();
+
+        // Closing a dialog twice goes back two pages.
+        expect(closeDialog).toHaveBeenCalledTimes(1);
+        expect(onEnd).toHaveBeenCalled();
+        expect(getUrls('DELETE')).toHaveLength(1);
+    });
+
+    describe('while the answer to a button is on its way', () => {
+        let answer: (state: unknown) => void;
+        let fail: (err: Error) => void;
+        let onEnd: () => void;
+
+        beforeEach(async () => {
+            onEnd = await open(menu, () => new Promise((resolve, reject) => {
+                answer = resolve;
+                fail = reject;
+            }));
+            click('.dvdMenu-button');
+            await settle();
+        });
+
+        it('should not play a title after the viewer has closed the menu', async () => {
+            press('Escape');
+            answer(createTitle('movie'));
+            await settle();
+
+            expect(closeDialog).toHaveBeenCalledTimes(1);
+            expect(playDiscTitle).not.toHaveBeenCalled();
+            expect(onEnd).toHaveBeenCalled();
+        });
+
+        it('should not play a title after the browser\'s back button has closed the menu', async () => {
+            const dlg = getMenu()!;
+            dlg.dispatchEvent(new CustomEvent('closing'));
+            answer(createTitle('movie'));
+            await vi.advanceTimersByTimeAsync(CLOSING_TIME);
+            dlg.dispatchEvent(new CustomEvent('close'));
+            await settle();
+
+            expect(closeDialog).not.toHaveBeenCalled();
+            expect(playDiscTitle).not.toHaveBeenCalled();
+            expect(onEnd).toHaveBeenCalled();
+        });
+
+        it('should not tell about a failure after the viewer has closed the menu', async () => {
+            press('Escape');
+            await settle();
+            fail(new Error('the session is gone'));
+            await settle();
+
+            expect(closeDialog).toHaveBeenCalledTimes(1);
+            expect(toast).not.toHaveBeenCalled();
+        });
+
+        it('should close with a message after a failure', async () => {
+            fail(new Error('no connection'));
+            await settle();
+
+            expect(toast).toHaveBeenCalledExactlyOnceWith('ErrorDefault');
+            expect(closeDialog).toHaveBeenCalledTimes(1);
+            expect(onEnd).toHaveBeenCalled();
+        });
     });
 });

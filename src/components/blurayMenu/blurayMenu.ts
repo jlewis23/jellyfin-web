@@ -3,9 +3,9 @@ import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
 import { isAxiosError } from 'axios';
 
-import dialogHelper from 'components/dialogHelper/dialogHelper';
 import { getItemApi, sendRequest } from 'components/discMenu/discMenuApi';
 import { playDiscTitle } from 'components/discMenu/discTitle';
+import { MenuDialog } from 'components/discMenu/menuDialog';
 import { getMenuButtonsHtml, listenToMenuKeys, type MenuKey } from 'components/discMenu/menuKeys';
 import loading from 'components/loading/loading';
 import toast from 'components/toast/toast';
@@ -287,57 +287,39 @@ export class BlurayMenuPlayer {
     private async showMenu(): Promise<BlurayMenuVideo | null> {
         let title: BlurayMenuVideo | null = null;
         let shown: BlurayMenuVideo | undefined;
-        let isClosing = false;
         let padTimer: ReturnType<typeof setTimeout> | undefined;
         this.hasShownMenu = false;
 
-        const dlg = dialogHelper.createDialog({
-            size: 'fullscreen',
-            removeOnClose: true,
-            scrollY: false,
-            autoFocus: false,
-            entryAnimation: 'fadein'
-        });
-        dlg.classList.add('blurayMenu');
-        dlg.setAttribute('role', 'dialog');
-        dlg.setAttribute('aria-label', globalize.translate('DiscMenu'));
-
-        dlg.innerHTML = `
+        const dialog = new MenuDialog('blurayMenu', `
             <div class="blurayMenu-screen" tabindex="-1">
                 <video class="blurayMenu-picture" playsinline></video>
             </div>
-            ${getMenuButtonsHtml()}`;
+            ${getMenuButtonsHtml()}`);
+        const dlg = dialog.element;
 
         const screen = dlg.querySelector<HTMLElement>('.blurayMenu-screen')!;
         const videoElement = dlg.querySelector('video')!;
         screen.append(this.canvas);
         const background = new BlurayMenuBackground(videoElement, this.item, this.api);
 
-        const close = () => {
-            if (!isClosing) {
-                isClosing = true;
-                dialogHelper.close(dlg);
-            }
-        };
-
         const press = (key: MenuKey) => {
-            if (!isClosing) {
+            if (!dialog.isClosing) {
                 this.hasShownMenu = true;
                 this.post(`Keys/${key}`);
             }
         };
 
         const update = () => {
-            if (isClosing) {
+            if (dialog.isClosing) {
                 return;
             }
 
             if (this.hasStopped) {
                 this.reportFailure('ErrorDefault');
-                close();
+                dialog.close();
             } else if (this.video?.IsTitle) {
                 title = this.video;
-                close();
+                dialog.close();
             } else if (this.hasFailed) {
                 // The menu may still go on, or have something else to choose.
                 this.reportFailure('PlaybackError.SERVER_ERROR');
@@ -362,16 +344,15 @@ export class BlurayMenuPlayer {
 
         dlg.addEventListener('pointermove', showPad);
         dlg.addEventListener('pointerdown', showPad);
-        const stopListening = listenToMenuKeys(dlg, screen, press, close);
+        const stopListening = listenToMenuKeys(dlg, screen, press, () => dialog.close());
         loading.show();
         try {
-            const closed = dialogHelper.open(dlg);
+            const closed = dialog.open();
             screen.focus();
             this.onUpdate = update;
             update();
             await closed;
         } finally {
-            isClosing = true;
             this.onUpdate = undefined;
             clearTimeout(padTimer);
             stopListening();

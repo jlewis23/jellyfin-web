@@ -80,7 +80,9 @@ describe('DiscMenuRemote', () => {
         player.sendCommand.mockReset();
         player.isPlaying.mockReset().mockReturnValue(false);
         player.stop.mockReset();
+        // As the real one, this tells at once that the dialog closes.
         closeDialog.mockReset().mockImplementation((dlg: HTMLElement) => {
+            dlg.dispatchEvent(new CustomEvent('closing'));
             setTimeout(() => dlg.dispatchEvent(new CustomEvent('close')), CLOSING_TIME);
         });
         vi.mocked(waitForDialogs).mockReset().mockResolvedValue(undefined);
