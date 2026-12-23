@@ -3,6 +3,7 @@ import { history } from 'RootAppRouter';
 
 import { PlaybackManagerEvent } from 'apps/legacy/features/playback/constants/playbackManagerEvent';
 import { playbackManager } from 'components/playback/playbackmanager';
+import { appRouter } from 'components/router/appRouter';
 import Events, { type Event } from 'utils/events';
 
 import { hasTitleEnded } from './hasTitleEnded';
@@ -31,6 +32,68 @@ interface PlaybackStopInfo {
 }
 
 /**
+ * Plays something until it stops.
+ * @param options What to play.
+ * @returns How it stopped, or null if it couldn't start.
+ */
+function playUntilStopped(options: Record<string, unknown>): Promise<PlaybackStopInfo | null> {
+    return new Promise((resolve, reject) => {
+        let hasStarted = false;
+        const onPlaybackStart = () => {
+            hasStarted = true;
+        };
+        const onPlaybackStop = (_e: Event, info: PlaybackStopInfo) => {
+            // Whatever played before stops first.
+            if (hasStarted) {
+                finish(info);
+            }
+        };
+        const onPlaybackCancelled = () => finish(null);
+
+        const stopListening = () => {
+            Events.off(playbackManager, PlaybackManagerEvent.PlaybackStart, onPlaybackStart);
+            Events.off(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
+            Events.off(playbackManager, PlaybackManagerEvent.PlaybackCancelled, onPlaybackCancelled);
+        };
+        const finish = (info: PlaybackStopInfo | null) => {
+            stopListening();
+            resolve(info);
+        };
+
+        Events.on(playbackManager, PlaybackManagerEvent.PlaybackStart, onPlaybackStart);
+        Events.on(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
+        Events.on(playbackManager, PlaybackManagerEvent.PlaybackCancelled, onPlaybackCancelled);
+        playbackManager.play(options).then(() => {
+            hasStarted = true;
+            if (!playbackManager.getCurrentPlayer()) {
+                // The player hides failures.
+                finish(null);
+            }
+        }, (err: unknown) => {
+            stopListening();
+            reject(err);
+        });
+    });
+}
+
+/** Waits until other dialogs are closed, such as the one that says why a title can't be played. */
+async function waitForDialogs() {
+    // That opens as soon as the app is done with changing pages.
+    await appRouter.ready();
+    await new Promise(resolve => {
+        setTimeout(resolve, 0);
+    });
+
+    let dialog: Element | null;
+    while ((dialog = document.querySelector('.dialog.opened'))) {
+        const openDialog = dialog;
+        await new Promise(resolve => {
+            openDialog.addEventListener('close', resolve);
+        });
+    }
+}
+
+/**
  * Plays a title that a disc's menu started, in the normal player.
  * @param item The disc image.
  * @param title The title.
@@ -39,10 +102,10 @@ interface PlaybackStopInfo {
 export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promise<DiscTitleResult | null> {
     const isMainTitle = title.MediaSourceId === item.Id;
     const playerPage = new PlayerPageWatcher();
-    let stopInfo: PlaybackStopInfo;
+    let stopInfo: PlaybackStopInfo | null;
 
     try {
-        await playbackManager.play({
+        stopInfo = await playUntilStopped({
             // The item's chapters and thumbnails are those of the main title.
             items: [ isMainTitle ? item : { ...item, Chapters: [], Trickplay: null } ],
             mediaSourceId: title.MediaSourceId,
@@ -52,22 +115,19 @@ export async function playDiscTitle(item: BaseItemDto, title: DiscTitle): Promis
             fullscreen: true
         });
 
-        stopInfo = await new Promise<PlaybackStopInfo>(resolve => {
-            const onPlaybackStop = (_e: Event, info: PlaybackStopInfo) => {
-                Events.off(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
-                resolve(info);
-            };
-            Events.on(playbackManager, PlaybackManagerEvent.PlaybackStop, onPlaybackStop);
-        });
-
         await playerPage.waitUntilClosed();
+        await waitForDialogs();
     } finally {
         playerPage.stop();
     }
 
     const openItemId = new URLSearchParams(history.location.search).get('id') ?? undefined;
-    if (stopInfo.nextItem || openItemId !== item.Id) {
+    if (stopInfo?.nextItem || openItemId !== item.Id) {
         return null;
+    }
+
+    if (!stopInfo) {
+        return { hasEnded: false, positionTicks: title.StartPositionTicks };
     }
 
     const positionTicks = Math.floor(stopInfo.state?.PlayState?.PositionTicks ?? 0);
