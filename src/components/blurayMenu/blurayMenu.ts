@@ -32,6 +32,9 @@ const MAX_SILENCE = 40_000;
 const RECONNECT_TIME = 30_000;
 const RECONNECT_INTERVAL = 1000;
 
+/** How many pictures may fail to draw before the menu closes. After each, a new connection brings the whole picture again. */
+const MAX_DRAWING_FAILURES = 3;
+
 const KEYBOARD_KEYS: Record<string, BlurayMenuKey> = {
     ArrowUp: 'Up',
     ArrowDown: 'Down',
@@ -79,6 +82,7 @@ export class BlurayMenuPlayer {
     /** Whether the server couldn't show what the menu wants to show now. */
     private hasFailed = false;
     private hasReportedFailure = false;
+    private drawingFailures = 0;
     /** Whether there was a menu to see or to use since the last title. */
     private hasShownMenu = false;
     private onUpdate?: () => void;
@@ -242,6 +246,7 @@ export class BlurayMenuPlayer {
             }
         } finally {
             clearTimeout(timer);
+            connection.abort();
         }
 
         return false;
@@ -253,14 +258,18 @@ export class BlurayMenuPlayer {
                 this.canvas.width = message.width;
                 this.canvas.height = message.height;
                 break;
-            case 'picture': {
-                const picture = await createImageBitmap(message.picture);
-                const context = this.canvas.getContext('2d')!;
-                context.clearRect(message.left, message.top, picture.width, picture.height);
-                context.drawImage(picture, message.left, message.top);
-                picture.close();
+            case 'picture':
+                try {
+                    await this.draw(message.picture, message.left, message.top);
+                } catch (err) {
+                    if (++this.drawingFailures > MAX_DRAWING_FAILURES) {
+                        console.error('[blurayMenu] gave up on drawing the menu', err);
+                        this.stop();
+                    }
+
+                    throw err;
+                }
                 break;
-            }
             case 'video':
                 // The server repeats the last one for every new connection.
                 if (message.video.Number !== this.lastVideoNumber) {
@@ -276,6 +285,18 @@ export class BlurayMenuPlayer {
                 this.hasFailed = true;
                 this.onUpdate?.();
                 break;
+        }
+    }
+
+    /** Draws the new picture of an area of the menu's graphics. */
+    private async draw(picture: Blob, left: number, top: number) {
+        const bitmap = await createImageBitmap(picture);
+        try {
+            const context = this.canvas.getContext('2d')!;
+            context.clearRect(left, top, bitmap.width, bitmap.height);
+            context.drawImage(bitmap, left, top);
+        } finally {
+            bitmap.close();
         }
     }
 

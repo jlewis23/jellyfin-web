@@ -49,7 +49,10 @@ vi.mock('./blurayMenuBackground', () => ({
     }
 }));
 
-/** A server that runs a disc's menu. Like the real one, it repeats the last video or error for every new connection. */
+/**
+ * A server that runs a disc's menu. Like the real one, it repeats the last video or error, and the picture, for every new
+ * connection.
+ */
 class FakeServer {
     hasMenu = true;
     isReachable = true;
@@ -57,6 +60,7 @@ class FakeServer {
     private readonly encoder = new TextEncoder();
     private controller?: ReadableStreamDefaultController<Uint8Array>;
     private shown?: Uint8Array;
+    private picture?: Uint8Array;
     private number = 0;
 
     readonly fetch = (_url: string, { signal }: { signal: AbortSignal }) => {
@@ -72,8 +76,10 @@ class FakeServer {
             start: controller => {
                 this.controller = controller;
                 signal.addEventListener('abort', () => controller.error(signal.reason));
-                if (this.shown) {
-                    controller.enqueue(this.shown);
+                for (const message of [ this.shown, this.picture ]) {
+                    if (message) {
+                        controller.enqueue(message);
+                    }
                 }
             }
         });
@@ -86,6 +92,11 @@ class FakeServer {
 
     showError() {
         this.show('E', 'why');
+    }
+
+    showPicture() {
+        this.picture = this.createMessage('O', '\0\0\0\0png');
+        this.controller!.enqueue(this.picture);
     }
 
     keepAlive() {
@@ -114,6 +125,8 @@ class FakeServer {
 describe('BlurayMenuPlayer', () => {
     const movie = { MediaSourceId: 'movie', IsTitle: true };
     const menu = { MediaSourceId: 'menu', IsTitle: false };
+    const context = { clearRect: vi.fn(), drawImage: vi.fn() };
+    const decode = vi.fn();
     let server: FakeServer;
 
     /** Runs a disc that shows these videos: first some at once, and then more whenever a title ends or is left. */
@@ -154,11 +167,13 @@ describe('BlurayMenuPlayer', () => {
     beforeEach(() => {
         server = new FakeServer();
         vi.stubGlobal('fetch', server.fetch);
-        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-        for (const mock of [ playDiscTitle, toast, request, playBackground ]) {
+        vi.stubGlobal('createImageBitmap', decode);
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as RenderingContext);
+        for (const mock of [ playDiscTitle, toast, request, playBackground, decode, context.drawImage ]) {
             vi.mocked(mock).mockReset();
         }
         playBackground.mockResolvedValue(undefined);
+        decode.mockResolvedValue({ width: 1, height: 1, close: () => undefined });
     });
 
     afterEach(() => {
@@ -244,6 +259,28 @@ describe('BlurayMenuPlayer', () => {
 
         await vi.advanceTimersByTimeAsync(12_000);
         expect(server.connections).toBe(2);
+    });
+
+    it('should get the picture again if it can\'t be drawn', async () => {
+        const onEnd = await open(menu);
+        decode.mockRejectedValueOnce(new Error('out of memory'));
+        server.showPicture();
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(server.connections).toBe(2);
+        expect(context.drawImage).toHaveBeenCalledTimes(1);
+        expect(onEnd).not.toHaveBeenCalled();
+    });
+
+    it('should close if the picture still can\'t be drawn', async () => {
+        const onEnd = await open(menu);
+        decode.mockRejectedValue(new Error('out of memory'));
+        server.showPicture();
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(server.connections).toBe(4);
+        expect(toast).toHaveBeenCalledExactlyOnceWith('ErrorDefault');
+        expect(onEnd).toHaveBeenCalled();
     });
 
     it('should close once the menu has ended', async () => {
