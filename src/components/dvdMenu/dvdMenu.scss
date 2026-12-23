@@ -3,6 +3,9 @@
     align-items: center;
     justify-content: center;
     background: #000;
+
+    /* The background is dark in light themes, too. */
+    color: #fff;
 }
 
 /* As large as fits, in 4:3 or 16:9. The browsers of many TVs know neither aspect-ratio nor min(). */

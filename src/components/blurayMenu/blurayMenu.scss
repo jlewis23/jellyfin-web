@@ -3,6 +3,9 @@
     align-items: center;
     justify-content: center;
     background: #000;
+
+    /* The background is dark in light themes, too. */
+    color: #fff;
     cursor: none;
 
     .menuKeys-close,
