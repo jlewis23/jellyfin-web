@@ -3,6 +3,8 @@ import { AxiosError, type AxiosResponse } from 'axios';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { isBlurayMenuSupported } from 'components/blurayMenu/blurayMenu';
+import { playbackManager } from 'components/playback/playbackmanager';
+import { setThemeMediaAllowed } from 'components/themeMediaPlayer';
 import toast from 'components/toast/toast';
 import shell from 'scripts/shell';
 
@@ -33,6 +35,8 @@ vi.mock('components/dvdMenu/dvdMenu', () => ({
         close = closeMenu;
     }
 }));
+vi.mock('components/playback/playbackmanager', () => ({ playbackManager: { stop: vi.fn() } }));
+vi.mock('components/themeMediaPlayer', () => ({ setThemeMediaAllowed: vi.fn() }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
 vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key } }));
 vi.mock('lib/jellyfin-apiclient', () => ({
@@ -138,21 +142,26 @@ describe('showDiscMenu', () => {
     /** Records what happens to the rest of the app, and when. */
     const recordSteps = () => {
         const steps: string[] = [];
-        const record = (mock: unknown, step: string) => {
-            vi.mocked(mock as () => void).mockImplementation(() => {
-                steps.push(step);
+        const record = (mock: unknown, step: (value?: unknown) => string) => {
+            vi.mocked(mock as (value?: unknown) => void).mockImplementation(value => {
+                steps.push(step(value));
             });
         };
-        record(openMenu, 'open');
-        record(runMenu, 'run');
-        record(closeMenu, 'close');
-        record(shell.enableFullscreen, 'fullscreen');
-        record(shell.disableFullscreen, 'normal');
+        record(openMenu, () => 'open');
+        record(runMenu, () => 'run');
+        record(closeMenu, () => 'close');
+        record(shell.enableFullscreen, () => 'fullscreen');
+        record(shell.disableFullscreen, () => 'normal');
+        record(setThemeMediaAllowed, isAllowed => isAllowed ? 'theme songs' : 'no theme songs');
+        record(playbackManager.stop, () => 'no music');
         return steps;
     };
 
     beforeEach(() => {
-        for (const mock of [ openMenu, runMenu, closeMenu, openRemote, toast, shell.enableFullscreen, shell.disableFullscreen ]) {
+        for (const mock of [
+            openMenu, runMenu, closeMenu, openRemote, toast,
+            shell.enableFullscreen, shell.disableFullscreen, setThemeMediaAllowed, playbackManager.stop
+        ]) {
             vi.mocked(mock).mockReset();
         }
         remotes.length = 0;
@@ -191,19 +200,19 @@ describe('showDiscMenu', () => {
         expect(runMenu).toHaveBeenCalledTimes(3);
     });
 
-    it.each([ disc, otherDisc ])('should fill the screen for as long as the menu is open', async item => {
+    it.each([ disc, otherDisc ])('should fill the screen and end all music for as long as the menu is open', async item => {
         const steps = recordSteps();
         await showDiscMenu(item);
 
-        expect(steps).toEqual([ 'open', 'fullscreen', 'run', 'normal', 'close' ]);
+        expect(steps).toEqual([ 'open', 'fullscreen', 'no theme songs', 'no music', 'run', 'theme songs', 'normal', 'close' ]);
     });
 
-    it('should leave fullscreen and close the disc after a failure', async () => {
+    it('should leave everything as it was after a failure', async () => {
         const steps = recordSteps();
         runMenu.mockRejectedValue(new Error('failed'));
         await showDiscMenu(disc);
 
-        expect(steps.slice(-2)).toEqual([ 'normal', 'close' ]);
+        expect(steps.slice(-3)).toEqual([ 'theme songs', 'normal', 'close' ]);
         expect(toast).toHaveBeenCalledTimes(1);
     });
 

@@ -3,6 +3,8 @@ import { isAxiosError } from 'axios';
 
 import { BlurayMenuPlayer, isBlurayMenuSupported } from 'components/blurayMenu/blurayMenu';
 import { DvdMenuPlayer } from 'components/dvdMenu/dvdMenu';
+import { playbackManager } from 'components/playback/playbackmanager';
+import { setThemeMediaAllowed } from 'components/themeMediaPlayer';
 import toast from 'components/toast/toast';
 import globalize from 'lib/globalize';
 import shell from 'scripts/shell';
@@ -51,13 +53,18 @@ export async function hasDiscMenu(item: BaseItemDto): Promise<boolean> {
     }
 }
 
-/** Runs a disc's menu in place of whatever else this device shows. */
+/** Runs a disc's menu in place of whatever else this device shows and plays. */
 async function takeOver(menu: BlurayMenuPlayer | DvdMenuPlayer) {
     // On phones the menus fill the screen, as videos do.
     shell.enableFullscreen();
+    // They also end the music, as videos do. The disc's page shows again after each title, but must not start its theme
+    // song then.
+    setThemeMediaAllowed(false);
+    playbackManager.stop();
     try {
         await menu.run();
     } finally {
+        setThemeMediaAllowed(true);
         shell.disableFullscreen();
     }
 }
