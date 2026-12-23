@@ -31,6 +31,7 @@ vi.mock('components/loading/loading', () => ({ default: { show: vi.fn(), hide: v
 vi.mock('components/playback/playbackmanager', () => ({
     playbackManager: { getPlayerInfo: () => ({ name: 'Google Cast', deviceName: 'TV <1>' }) }
 }));
+vi.mock('components/pluginManager', () => ({ pluginManager: {} }));
 vi.mock('components/router/appRouter', () => ({ appRouter: { ready: () => Promise.resolve() } }));
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
 vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));

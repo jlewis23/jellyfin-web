@@ -2,17 +2,23 @@ import { history } from 'RootAppRouter';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { playbackManager } from 'components/playback/playbackmanager';
+import { pluginManager } from 'components/pluginManager';
 
-import { getPage, getRemotePlayer, markPlace } from './viewer';
+import { getPage, getRemotePlayer, isInSyncPlayGroup, markPlace } from './viewer';
+
+const { isSyncPlayEnabled } = vi.hoisted(() => ({ isSyncPlayEnabled: vi.fn() }));
 
 vi.mock('RootAppRouter', () => ({ history: { location: {} } }));
 vi.mock('components/playback/playbackmanager', () => ({ playbackManager: { getCurrentPlayer: vi.fn() } }));
+vi.mock('components/pluginManager', () => ({ pluginManager: { firstOfType: vi.fn() } }));
 
 const tv = { isLocalPlayer: false };
 
 beforeEach(() => {
     Object.assign(history.location, { pathname: '/details', search: '?id=disc', state: undefined });
     vi.mocked(playbackManager.getCurrentPlayer).mockReturnValue(null);
+    vi.mocked(pluginManager.firstOfType).mockReturnValue({ instance: { Manager: { isSyncPlayEnabled } } });
+    isSyncPlayEnabled.mockReturnValue(false);
 });
 
 describe('getPage', () => {
@@ -28,6 +34,19 @@ describe('getRemotePlayer', () => {
         expect(getRemotePlayer()).toBeUndefined();
         vi.mocked(playbackManager.getCurrentPlayer).mockReturnValue(tv);
         expect(getRemotePlayer()).toBe(tv);
+    });
+});
+
+describe('isInSyncPlayGroup', () => {
+    it('should follow SyncPlay', () => {
+        expect(isInSyncPlayGroup()).toBe(false);
+        isSyncPlayEnabled.mockReturnValue(true);
+        expect(isInSyncPlayGroup()).toBe(true);
+    });
+
+    it('should be false without SyncPlay', () => {
+        vi.mocked(pluginManager.firstOfType).mockReturnValue(undefined);
+        expect(isInSyncPlayGroup()).toBe(false);
     });
 });
 
@@ -54,6 +73,12 @@ describe('markPlace', () => {
     it('should notice that videos play on another device now', () => {
         const hasMovedOn = markPlace();
         vi.mocked(playbackManager.getCurrentPlayer).mockReturnValue(tv);
+        expect(hasMovedOn()).toBe(true);
+    });
+
+    it('should notice that the viewer is in a SyncPlay group now', () => {
+        const hasMovedOn = markPlace();
+        isSyncPlayEnabled.mockReturnValue(true);
         expect(hasMovedOn()).toBe(true);
     });
 });

@@ -9,7 +9,7 @@ import shell from 'scripts/shell';
 
 import { getItemApi, sendRequest } from './discMenuApi';
 import { DiscMenuRemote } from './discMenuRemote';
-import { getRemotePlayer, markPlace } from './viewer';
+import { getRemotePlayer, isInSyncPlayGroup, markPlace } from './viewer';
 
 /** The disc whose menu is open on this device, or about to open somewhere. */
 let openDisc: BaseItemDto | undefined;
@@ -22,6 +22,10 @@ let remote: DiscMenuRemote | undefined;
  */
 export async function hasDiscMenu(item: BaseItemDto): Promise<boolean> {
     if (item.VideoType !== 'Iso' || (item.IsoType !== 'Dvd' && item.IsoType !== 'BluRay')) {
+        return false;
+    }
+
+    if (isInSyncPlayGroup()) {
         return false;
     }
 

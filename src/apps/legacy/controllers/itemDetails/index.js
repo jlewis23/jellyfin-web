@@ -28,11 +28,13 @@ import listView from 'components/listview/listview';
 import loading from 'components/loading/loading';
 import ItemDetailsMetadataList from 'components/itemDetails/ItemDetailsMetadataList';
 import { playbackManager } from 'components/playback/playbackmanager';
+import { pluginManager } from 'components/pluginManager';
 import { appRouter } from 'components/router/appRouter';
 import itemShortcuts from 'components/shortcuts';
 import { AppFeature } from 'constants/appFeature';
 import { EventType } from 'constants/eventType';
 import { ItemAction } from 'constants/itemAction';
+import { PluginType } from 'constants/pluginType';
 import globalize from 'lib/globalize';
 import { ServerConnections } from 'lib/jellyfin-apiclient';
 import browser from 'scripts/browser';
@@ -2102,6 +2104,13 @@ export default function (view, params) {
         reloadDiscMenuButton(view, currentItem, playbackManager.canPlay(currentItem));
     }
 
+    function onSyncPlayChange() {
+        // Groups can't use a disc's menu.
+        if (currentItem) {
+            reloadDiscMenuButton(view, currentItem, playbackManager.canPlay(currentItem));
+        }
+    }
+
     function onUserDataChanged({ Data }) {
         const apiClient = getApiClient();
 
@@ -2119,6 +2128,7 @@ export default function (view, params) {
     }
 
     let currentItem;
+    const SyncPlay = pluginManager.firstOfType(PluginType.SyncPlay)?.instance;
     const self = this;
 
     function init() {
@@ -2167,6 +2177,9 @@ export default function (view, params) {
                 onUserDataChanged
             );
             Events.on(playbackManager, 'playerchange', onPlayerChange);
+            if (SyncPlay) {
+                Events.on(SyncPlay.Manager, 'enabled', onSyncPlayChange);
+            }
 
             itemShortcuts.on(view.querySelector('.nameContainer'));
         });
@@ -2175,6 +2188,9 @@ export default function (view, params) {
             self._unsubscribeUserData?.();
             self._unsubscribeUserData = null;
             Events.off(playbackManager, 'playerchange', onPlayerChange);
+            if (SyncPlay) {
+                Events.off(SyncPlay.Manager, 'enabled', onSyncPlayChange);
+            }
             libraryMenu.setTransparentMenu(false);
         });
         view.addEventListener('viewdestroy', function () {

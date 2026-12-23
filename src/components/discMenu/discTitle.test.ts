@@ -12,8 +12,11 @@ import { playDiscTitle } from './discTitle';
 
 vi.mock('RootAppRouter', () => ({ history: { location: { pathname: '/details', search: '?id=disc' } } }));
 vi.mock('components/playback/playbackmanager', () => ({ playbackManager: { play: vi.fn(), getCurrentPlayer: vi.fn() } }));
+vi.mock('components/pluginManager', () => ({ pluginManager: { firstOfType: () => ({ instance: { Manager: { isSyncPlayEnabled } } }) } }));
 vi.mock('components/router/appRouter', () => ({ appRouter: { ready: () => Promise.resolve() } }));
 vi.mock('scripts/shell', () => ({ default: { enableFullscreen: vi.fn() } }));
+
+const { isSyncPlayEnabled } = vi.hoisted(() => ({ isSyncPlayEnabled: vi.fn() }));
 
 const SECOND = 10_000_000;
 
@@ -47,6 +50,7 @@ describe('playDiscTitle', () => {
     beforeEach(() => {
         document.body.innerHTML = '';
         Object.assign(history.location, { pathname: '/details', search: '?id=disc' });
+        isSyncPlayEnabled.mockReturnValue(false);
         vi.mocked(shell.enableFullscreen).mockReset();
     });
 
@@ -139,6 +143,15 @@ describe('playDiscTitle', () => {
         const result = await play(() => {
             start();
             history.location.search = '?id=other';
+            stop(40);
+        });
+        expect(result).toBeNull();
+    });
+
+    it('should not go back to the menu once the viewer is in a SyncPlay group', async () => {
+        const result = await play(() => {
+            start();
+            isSyncPlayEnabled.mockReturnValue(true);
             stop(40);
         });
         expect(result).toBeNull();

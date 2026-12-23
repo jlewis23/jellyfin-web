@@ -1,6 +1,8 @@
 import { history } from 'RootAppRouter';
 
 import { playbackManager } from 'components/playback/playbackmanager';
+import { pluginManager } from 'components/pluginManager';
+import { PluginType } from 'constants/pluginType';
 
 /**
  * Gets the address of the page that is open. Dialogs on top of it, such as menus, don't change it.
@@ -18,10 +20,18 @@ export function getRemotePlayer() {
 }
 
 /**
+ * Checks whether the viewer is in a SyncPlay group. Those only play whole items, and not the titles of a disc.
+ * @returns _true_ if they are.
+ */
+export function isInSyncPlayGroup(): boolean {
+    return !!pluginManager.firstOfType(PluginType.SyncPlay)?.instance.Manager.isSyncPlayEnabled();
+}
+
+/**
  * Takes note of where the viewer is now.
- * @returns A function that tells whether they have moved on to another page or device since.
+ * @returns A function that tells whether they have moved on since: to another page or device, or into a SyncPlay group.
  */
 export function markPlace(): () => boolean {
     const page = getPage();
-    return () => getPage() !== page || !!getRemotePlayer();
+    return () => getPage() !== page || !!getRemotePlayer() || isInSyncPlayGroup();
 }

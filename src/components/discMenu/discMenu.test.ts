@@ -7,7 +7,7 @@ import toast from 'components/toast/toast';
 import shell from 'scripts/shell';
 
 import { hasDiscMenu, returnToDiscMenu, showDiscMenu } from './discMenu';
-import { getRemotePlayer, markPlace } from './viewer';
+import { getRemotePlayer, isInSyncPlayGroup, markPlace } from './viewer';
 
 const { openMenu, runMenu, closeMenu, request, remotes, openRemote } = vi.hoisted(() => ({
     openMenu: vi.fn(),
@@ -51,7 +51,7 @@ vi.mock('./discMenuRemote', () => ({
         }
     }
 }));
-vi.mock('./viewer', () => ({ getRemotePlayer: vi.fn(), markPlace: vi.fn() }));
+vi.mock('./viewer', () => ({ getRemotePlayer: vi.fn(), isInSyncPlayGroup: vi.fn(), markPlace: vi.fn() }));
 
 describe('hasDiscMenu', () => {
     const dvd = { VideoType: 'Iso', IsoType: 'Dvd' } as BaseItemDto;
@@ -65,6 +65,7 @@ describe('hasDiscMenu', () => {
 
     beforeEach(() => {
         vi.mocked(getRemotePlayer).mockReturnValue(undefined);
+        vi.mocked(isInSyncPlayGroup).mockReturnValue(false);
         vi.mocked(isBlurayMenuSupported).mockReturnValue(true);
         request.mockReset().mockResolvedValue({ data: true });
     });
@@ -108,6 +109,15 @@ describe('hasDiscMenu', () => {
 
         request.mockResolvedValue({ data: false });
         expect(await hasDiscMenu(bluray)).toBe(false);
+    });
+
+    it('should not be so in a SyncPlay group', async () => {
+        vi.mocked(isInSyncPlayGroup).mockReturnValue(true);
+        expect(await hasDiscMenu(dvd)).toBe(false);
+        expect(await hasDiscMenu(bluray)).toBe(false);
+
+        setRemotePlayer(true);
+        expect(await hasDiscMenu(dvd)).toBe(false);
     });
 });
 
