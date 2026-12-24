@@ -282,6 +282,7 @@ export default function () {
 
         buttonVisible(context.querySelector('.btnLyrics'), item?.Type === 'Audio' && !layoutManager.mobile);
         buttonVisible(context.querySelector('.btnStop'), item != null);
+        buttonVisible(context.querySelector('.btnDiscMenu'), item != null && player.isPlayingDiscTitle?.());
         buttonVisible(context.querySelector('.btnNextTrack'), item != null);
         buttonVisible(context.querySelector('.btnPreviousTrack'), item != null);
         if (layoutManager.mobile) {
@@ -708,6 +709,12 @@ export default function () {
         });
         context.querySelector('.btnStop').addEventListener('click', function () {
             if (currentPlayer) {
+                playbackManager.stop(currentPlayer);
+            }
+        });
+        context.querySelector('.btnDiscMenu').addEventListener('click', function () {
+            if (currentPlayer) {
+                // The menu comes back then.
                 playbackManager.stop(currentPlayer);
             }
         });

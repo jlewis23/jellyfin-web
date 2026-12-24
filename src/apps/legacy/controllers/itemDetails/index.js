@@ -17,6 +17,8 @@ import cardBuilder from 'components/cardbuilder/cardBuilder';
 import { buildCardImage } from 'components/cardbuilder/cardImage';
 import { getPortraitShape, getSquareShape } from 'components/cardbuilder/utils/shape';
 import confirm from 'components/confirm/confirm';
+import { showDiscMenu } from 'components/discMenu/discMenu';
+import { reloadDiscMenuButton } from 'components/discMenu/discMenuButton';
 import imageLoader from 'components/images/imageLoader';
 import itemContextMenu from 'components/itemContextMenu';
 import itemHelper from 'components/itemHelper';
@@ -26,11 +28,13 @@ import listView from 'components/listview/listview';
 import loading from 'components/loading/loading';
 import ItemDetailsMetadataList from 'components/itemDetails/ItemDetailsMetadataList';
 import { playbackManager } from 'components/playback/playbackmanager';
+import { pluginManager } from 'components/pluginManager';
 import { appRouter } from 'components/router/appRouter';
 import itemShortcuts from 'components/shortcuts';
 import { AppFeature } from 'constants/appFeature';
 import { EventType } from 'constants/eventType';
 import { ItemAction } from 'constants/itemAction';
+import { PluginType } from 'constants/pluginType';
 import globalize from 'lib/globalize';
 import { ServerConnections } from 'lib/jellyfin-apiclient';
 import browser from 'scripts/browser';
@@ -367,6 +371,8 @@ function reloadPlayButtons(page, item) {
         hideAll(page, 'btnInstantMix');
         hideAll(page, 'btnShuffle');
     }
+
+    reloadDiscMenuButton(page, item, canPlay);
 
     return canPlay;
 }
@@ -2009,6 +2015,10 @@ export default function (view, params) {
         playCurrentItem(actionElem, action);
     }
 
+    function onDiscMenuClick() {
+        showDiscMenu(currentItem);
+    }
+
     function onInstantMixClick() {
         playbackManager.instantMix(currentItem);
     }
@@ -2085,8 +2095,20 @@ export default function (view, params) {
     }
 
     function onPlayerChange() {
+        // While the item loads there is nothing to update yet.
+        if (!currentItem) return;
+
         renderTrackSelections(view, self, currentItem);
         setTrailerButtonVisibility(view, currentItem);
+        // Not every device can show a disc's menu.
+        reloadDiscMenuButton(view, currentItem, playbackManager.canPlay(currentItem));
+    }
+
+    function onSyncPlayChange() {
+        // Groups can't use a disc's menu.
+        if (currentItem) {
+            reloadDiscMenuButton(view, currentItem, playbackManager.canPlay(currentItem));
+        }
     }
 
     function onUserDataChanged({ Data }) {
@@ -2106,6 +2128,7 @@ export default function (view, params) {
     }
 
     let currentItem;
+    const SyncPlay = pluginManager.firstOfType(PluginType.SyncPlay)?.instance;
     const self = this;
 
     function init() {
@@ -2115,6 +2138,7 @@ export default function (view, params) {
 
         bindAll(view, '.btnPlay', 'click', onPlayClick);
         bindAll(view, '.btnReplay', 'click', onPlayClick);
+        bindAll(view, '.btnDiscMenu', 'click', onDiscMenuClick);
         bindAll(view, '.btnInstantMix', 'click', onInstantMixClick);
         bindAll(view, '.btnShuffle', 'click', onShuffleClick);
         bindAll(view, '.btnPlayTrailer', 'click', onPlayTrailerClick);
@@ -2153,6 +2177,9 @@ export default function (view, params) {
                 onUserDataChanged
             );
             Events.on(playbackManager, 'playerchange', onPlayerChange);
+            if (SyncPlay) {
+                Events.on(SyncPlay.Manager, 'enabled', onSyncPlayChange);
+            }
 
             itemShortcuts.on(view.querySelector('.nameContainer'));
         });
@@ -2161,6 +2188,9 @@ export default function (view, params) {
             self._unsubscribeUserData?.();
             self._unsubscribeUserData = null;
             Events.off(playbackManager, 'playerchange', onPlayerChange);
+            if (SyncPlay) {
+                Events.off(SyncPlay.Manager, 'enabled', onSyncPlayChange);
+            }
             libraryMenu.setTransparentMenu(false);
         });
         view.addEventListener('viewdestroy', function () {

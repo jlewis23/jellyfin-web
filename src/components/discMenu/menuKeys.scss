@@ -1,0 +1,31 @@
+.menuKeys-close {
+    position: absolute !important;
+    top: 0.5em;
+    right: 0.5em;
+}
+
+.menuKeys-pad {
+    /* Left is left in every language. */
+    direction: ltr;
+    display: grid;
+    grid-template-areas:
+        ". up ."
+        "left enter right"
+        ". down .";
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.6);
+
+    /* The pad is dark in light themes, too. */
+    color: #fff;
+
+    /* The same on all sides, for a round pad */
+    > button {
+        margin: 0.29em;
+    }
+}
+
+.menuKeys-keyUp { grid-area: up; }
+.menuKeys-keyLeft { grid-area: left; }
+.menuKeys-keyEnter { grid-area: enter; }
+.menuKeys-keyRight { grid-area: right; }
+.menuKeys-keyDown { grid-area: down; }
