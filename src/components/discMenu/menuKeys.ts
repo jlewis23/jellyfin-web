@@ -12,7 +12,8 @@ const KEYBOARD_KEYS: Record<string, MenuKey> = {
     ArrowDown: 'Down',
     ArrowLeft: 'Left',
     ArrowRight: 'Right',
-    Enter: 'Enter'
+    Enter: 'Enter',
+    GamepadA: 'Enter'
 };
 
 /** Remote controls and gamepads. */
@@ -92,7 +93,7 @@ export function listenToMenuKeys(dlg: HTMLElement, screen: HTMLElement, onKey: (
         e.stopPropagation();
     };
 
-    for (const key of Object.values(KEYBOARD_KEYS)) {
+    for (const key of new Set(Object.values(KEYBOARD_KEYS))) {
         const button = dlg.querySelector<HTMLElement>(`.menuKeys-key${key}`)!;
         button.tabIndex = -1;
         button.addEventListener('click', () => {

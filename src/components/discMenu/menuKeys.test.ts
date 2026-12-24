@@ -65,7 +65,8 @@ describe('listenToMenuKeys', () => {
         for (const name of [ 'up', 'down', 'left', 'right', 'select' ]) {
             expect(command(name)).toBe(true);
         }
-        expect(getKeys()).toEqual([ 'Up', 'Down', 'Left', 'Right', 'Enter' ]);
+        expect(press('GamepadA')).toBe(true);
+        expect(getKeys()).toEqual([ 'Up', 'Down', 'Left', 'Right', 'Enter', 'Enter' ]);
 
         expect(command('back')).toBe(true);
         expect(onClose).toHaveBeenCalledTimes(1);
