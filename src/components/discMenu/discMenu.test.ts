@@ -8,7 +8,7 @@ import { setThemeMediaAllowed } from 'components/themeMediaPlayer';
 import toast from 'components/toast/toast';
 import shell from 'scripts/shell';
 
-import { hasDiscMenu, returnToDiscMenu, showDiscMenu } from './discMenu';
+import { followDiscTitle, hasDiscMenu, showDiscMenu } from './discMenu';
 import { getRemotePlayer, isInSyncPlayGroup, markPlace } from './viewer';
 
 const { openMenu, runMenu, closeMenu, request, remotes, openRemote } = vi.hoisted(() => ({
@@ -281,39 +281,34 @@ describe('showDiscMenu', () => {
     });
 });
 
-describe('returnToDiscMenu', () => {
+describe('followDiscTitle', () => {
     const disc = { Id: 'disc' } as BaseItemDto;
-    const player = { stop: vi.fn() };
+    const player = {};
 
     beforeEach(async () => {
         openRemote.mockReset();
         remotes.length = 0;
-        player.stop.mockReset();
         vi.mocked(getRemotePlayer).mockReturnValue(player);
         await showDiscMenu(disc);
     });
 
-    it('should stop the title that the remote waits for', () => {
-        returnToDiscMenu(disc);
-        expect(player.stop).toHaveBeenCalledTimes(1);
+    it('should leave it to the remote that has started the title', () => {
+        followDiscTitle(disc);
         expect(remotes).toHaveLength(1);
         expect(remotes[0].followTitle).not.toHaveBeenCalled();
     });
 
-    it('should wait for the menu before it stops a title that something else has started', () => {
+    it('should wait for the menu of a title that something else has started', () => {
         remotes[0].isActive = false;
-        returnToDiscMenu(disc);
+        followDiscTitle(disc);
         expect(remotes).toEqual([ remotes[0], expect.objectContaining({ item: disc, player }) ]);
-
-        const { followTitle } = remotes[1];
-        expect(followTitle).toHaveBeenCalledTimes(1);
-        expect(player.stop).toHaveBeenCalledTimes(1);
-        expect(followTitle.mock.invocationCallOrder[0]).toBeLessThan(player.stop.mock.invocationCallOrder[0]);
+        expect(remotes[1].followTitle).toHaveBeenCalledTimes(1);
     });
 
     it('should do nothing without another device', () => {
+        remotes[0].isActive = false;
         vi.mocked(getRemotePlayer).mockReturnValue(undefined);
-        returnToDiscMenu(disc);
-        expect(player.stop).not.toHaveBeenCalled();
+        followDiscTitle(disc);
+        expect(remotes).toHaveLength(1);
     });
 });

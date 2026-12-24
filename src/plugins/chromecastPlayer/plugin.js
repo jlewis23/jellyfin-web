@@ -893,9 +893,21 @@ class ChromecastPlayer {
         });
     }
 
-    stop() {
+    async stop() {
         // suppress playing a next media item after this one. See playbackManager
         this._playNextAfterEnded = false;
+
+        const item = this.lastPlayerData?.NowPlayingItem;
+        if (item && this.isPlayingDiscTitle()) {
+            try {
+                // The disc's menu comes back on the TV, and nobody could use it without a remote for it.
+                const { followDiscTitle } = await import('components/discMenu/discMenu');
+                followDiscTitle(item);
+            } catch (err) {
+                console.error('[chromecastPlayer] failed to load the remote for disc menus', err);
+            }
+        }
+
         return this._castPlayer.sendMessage({
             options: {},
             command: 'Stop'

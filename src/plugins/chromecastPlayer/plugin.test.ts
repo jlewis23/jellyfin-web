@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { followDiscTitle } from 'components/discMenu/discMenu';
 import { playbackManager } from 'components/playback/playbackmanager';
 import Events from 'utils/events';
 
 import ChromecastPlayer from './plugin';
 
 vi.mock('components/alert', () => ({ default: vi.fn() }));
+vi.mock('components/discMenu/discMenu', () => ({ followDiscTitle: vi.fn() }));
 vi.mock('components/playback/playbackmanager', () => ({
     playbackManager: { setActivePlayer: vi.fn(), removeActivePlayer: vi.fn() }
 }));
@@ -252,6 +254,24 @@ describe('ChromecastPlayer', () => {
         connect().answer('Title');
         connect();
         expect(player.isPlayingDiscTitle()).toBe(false);
+    });
+
+    it('should have a remote ready for the menu before it stops a title', async () => {
+        const session = connectToNewReceiver();
+        vi.mocked(followDiscTitle).mockReset().mockImplementation(() => {
+            expect(session.getCommands()).toEqual([]);
+        });
+        player.lastPlayerData = { NowPlayingItem: disc };
+        session.answer('Title');
+        await player.stop();
+        expect(followDiscTitle).toHaveBeenCalledExactlyOnceWith(disc);
+        expect(session.getCommands()).toEqual([ 'Stop' ]);
+
+        // Now the remote stops the menu.
+        session.answer('Menu');
+        await player.stop();
+        expect(followDiscTitle).toHaveBeenCalledTimes(1);
+        expect(session.getCommands()).toEqual([ 'Stop', 'Stop' ]);
     });
 
     it('should tell what becomes of the menu', () => {

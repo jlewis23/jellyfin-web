@@ -7,7 +7,6 @@ import { ItemAction } from 'constants/itemAction';
 
 import datetime from '../../scripts/datetime';
 import { clearBackdrop, setBackdrops } from '../backdrop/backdrop';
-import { returnToDiscMenu } from '../discMenu/discMenu';
 import listView from '../listview/listview';
 import imageLoader from '../images/imageLoader';
 import { playbackManager } from '../playback/playbackmanager';
@@ -714,8 +713,9 @@ export default function () {
             }
         });
         context.querySelector('.btnDiscMenu').addEventListener('click', function () {
-            if (lastPlayerState?.NowPlayingItem) {
-                returnToDiscMenu(lastPlayerState.NowPlayingItem);
+            if (currentPlayer) {
+                // The menu comes back then.
+                playbackManager.stop(currentPlayer);
             }
         });
         context.querySelector('.btnPlayPause').addEventListener('click', function () {

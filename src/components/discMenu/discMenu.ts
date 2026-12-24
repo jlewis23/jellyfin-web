@@ -118,19 +118,14 @@ export async function showDiscMenu(item: BaseItemDto) {
 }
 
 /**
- * Goes back from a title that plays on another device to its disc's menu.
+ * Makes sure that this device has a remote for the menu that comes back after a title on another one.
  * @param item The item that plays.
  */
-export function returnToDiscMenu(item: BaseItemDto) {
+export function followDiscTitle(item: BaseItemDto) {
     const remotePlayer = getRemotePlayer();
-    if (!remotePlayer) {
-        return;
-    }
-
     // Another viewer may have opened the menu, or this one before the app was loaded again.
-    if (!remote?.isActive) {
+    if (remotePlayer && !remote?.isActive) {
         remote = new DiscMenuRemote(item, remotePlayer);
         remote.followTitle();
     }
-    remotePlayer.stop();
 }
