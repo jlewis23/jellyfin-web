@@ -1,10 +1,14 @@
 import { history } from 'RootAppRouter';
 
+import { appRouter } from 'components/router/appRouter';
+
 const isPlayerPage = () => history.location.pathname === '/video';
 
 /** Follows the player's page while a title plays. */
 export class PlayerPageWatcher {
     private isShown = false;
+    /** Whether the title stopped before the page showed. */
+    private isTooLate = false;
     private onClose?: () => void;
 
     constructor() {
@@ -15,6 +19,10 @@ export class PlayerPageWatcher {
         this.isShown = isPlayerPage();
         if (!this.isShown) {
             this.onClose?.();
+        } else if (this.isTooLate) {
+            // The page only goes back by itself when a video stops while it shows.
+            this.isTooLate = false;
+            void appRouter.back();
         }
     };
 
@@ -28,6 +36,7 @@ export class PlayerPageWatcher {
             return Promise.resolve();
         }
 
+        this.isTooLate = !this.isShown;
         return new Promise(resolve => {
             this.onClose = resolve;
         });

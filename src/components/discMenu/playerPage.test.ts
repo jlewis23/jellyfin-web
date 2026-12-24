@@ -1,9 +1,12 @@
 import { history } from 'RootAppRouter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { appRouter } from 'components/router/appRouter';
+
 import { PlayerPageWatcher } from './playerPage';
 
 vi.mock('RootAppRouter', () => ({ history: { location: { pathname: '/details' } } }));
+vi.mock('components/router/appRouter', () => ({ appRouter: { back: vi.fn() } }));
 
 describe('PlayerPageWatcher', () => {
     let watcher: PlayerPageWatcher;
@@ -22,6 +25,7 @@ describe('PlayerPageWatcher', () => {
 
     beforeEach(() => {
         goTo('/details');
+        vi.mocked(appRouter.back).mockReset();
         watcher = new PlayerPageWatcher();
     });
 
@@ -47,14 +51,18 @@ describe('PlayerPageWatcher', () => {
         show();
         await Promise.resolve();
         expect(onClosed).toHaveBeenCalled();
+        // The page does that by itself.
+        expect(appRouter.back).not.toHaveBeenCalled();
     });
 
-    it('should wait if the player page has yet to show', async () => {
+    it('should go back from the player page if it has yet to show', async () => {
         goTo('/video');
         const onClosed = waitUntilClosed();
+        expect(appRouter.back).not.toHaveBeenCalled();
 
         show();
         await Promise.resolve();
+        expect(appRouter.back).toHaveBeenCalledTimes(1);
         expect(onClosed).not.toHaveBeenCalled();
 
         goTo('/details');
