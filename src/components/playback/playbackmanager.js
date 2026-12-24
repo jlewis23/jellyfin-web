@@ -727,6 +727,8 @@ export class PlaybackManager {
         let currentPairingId = null;
 
         this._playNextAfterEnded = true;
+        // How many videos were started on this device, apart from the titles of discs
+        this.playedVideos = 0;
         const playerStates = {};
 
         this._playQueueManager = new PlayQueueManager();
@@ -2154,6 +2156,9 @@ export class PlaybackManager {
 
             if (options.fullscreen) {
                 loading.show();
+                if (!options.isDiscTitle) {
+                    self.playedVideos++;
+                }
             }
 
             // A disc's menu decides by itself what comes before and after a title.

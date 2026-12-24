@@ -9,7 +9,7 @@ import { getPage, getRemotePlayer, isInSyncPlayGroup, markPlace } from './viewer
 const { isSyncPlayEnabled } = vi.hoisted(() => ({ isSyncPlayEnabled: vi.fn() }));
 
 vi.mock('RootAppRouter', () => ({ history: { location: {} } }));
-vi.mock('components/playback/playbackmanager', () => ({ playbackManager: { getCurrentPlayer: vi.fn() } }));
+vi.mock('components/playback/playbackmanager', () => ({ playbackManager: { getCurrentPlayer: vi.fn(), playedVideos: 0 } }));
 vi.mock('components/pluginManager', () => ({ pluginManager: { firstOfType: vi.fn() } }));
 
 const tv = { isLocalPlayer: false };
@@ -68,6 +68,13 @@ describe('markPlace', () => {
 
         Object.assign(history.location, { pathname: '/details', search: '?id=disc' });
         expect(hasMovedOn()).toBe(false);
+    });
+
+    it('should notice that something else plays above the page', () => {
+        const hasMovedOn = markPlace();
+        playbackManager.playedVideos++;
+        expect(hasMovedOn()).toBe(true);
+        expect(markPlace()()).toBe(false);
     });
 
     it('should notice that videos play on another device now', () => {

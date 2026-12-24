@@ -29,9 +29,12 @@ export function isInSyncPlayGroup(): boolean {
 
 /**
  * Takes note of where the viewer is now.
- * @returns A function that tells whether they have moved on since: to another page or device, or into a SyncPlay group.
+ * @returns A function that tells whether they have moved on since: to another page, video or device, or into a SyncPlay
+ * group.
  */
 export function markPlace(): () => boolean {
     const page = getPage();
-    return () => getPage() !== page || !!getRemotePlayer() || isInSyncPlayGroup();
+    // Native players and external apps open above the page, and may not tell that they play.
+    const { playedVideos } = playbackManager;
+    return () => getPage() !== page || playbackManager.playedVideos !== playedVideos || !!getRemotePlayer() || isInSyncPlayGroup();
 }

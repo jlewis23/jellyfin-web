@@ -120,6 +120,19 @@ describe('PlaybackManager', () => {
         expect(player.play).not.toHaveBeenCalled();
     });
 
+    it('should count the videos that start here, other than the titles of a disc', async () => {
+        const playbackManager = createPlaybackManager(createNativePlayer({ playDiscTitle: () => Promise.resolve(null) }));
+        await playbackManager.play({ ...title });
+        expect(playbackManager.playedVideos).toBe(0);
+
+        // A theme song
+        await playbackManager.play({ items: [ disc ], fullscreen: false }).catch(() => undefined);
+        expect(playbackManager.playedVideos).toBe(0);
+
+        await playbackManager.play({ items: [ disc ] }).catch(() => undefined);
+        expect(playbackManager.playedVideos).toBe(1);
+    });
+
     it('should let that player go on playing after it has replaced the music', async () => {
         const stop = vi.fn(() => Promise.resolve());
         const music = createPlayer({
