@@ -238,7 +238,7 @@ export class BlurayMenuPlayer {
             }
 
             onArrival();
-            for await (const message of readMessages(response.body, onArrival)) {
+            for await (const message of readMessages(response.body, onArrival, connection.signal)) {
                 await this.showUpdate(message);
             }
         } catch (err) {

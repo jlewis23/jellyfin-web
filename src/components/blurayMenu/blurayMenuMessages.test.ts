@@ -1,5 +1,5 @@
 /* eslint-disable compat/compat -- isBlurayMenuSupported checks for these */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { type BlurayMenuMessage, readMessages } from './blurayMenuMessages';
 
@@ -32,6 +32,19 @@ async function read(data: number[], chunkSize: number) {
 }
 
 describe('readMessages', () => {
+    it('should stop when the connection is given up, also if the browser goes on receiving', async () => {
+        const cancel = vi.fn();
+        const connection = new AbortController();
+        const reading = (async () => {
+            for await (const message of readMessages(new ReadableStream({ cancel }), undefined, connection.signal)) {
+                console.log(message);
+            }
+        })();
+        connection.abort();
+        await reading;
+        expect(cancel).toHaveBeenCalled();
+    });
+
     const video = { MediaSourceId: 'abc', RunTimeTicks: 20, StartPositionTicks: 10, IsTitle: true };
     const data = [
         ...createMessage('S', [ 0x80, 0x07, 0x38, 0x04 ]),

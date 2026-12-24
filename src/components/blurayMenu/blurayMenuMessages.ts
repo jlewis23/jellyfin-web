@@ -53,10 +53,16 @@ function parseMessage(type: string, content: Uint8Array<ArrayBuffer>): BlurayMen
  * Reads what the server sends about a Blu-ray menu.
  * @param stream The response's body.
  * @param onData Called whenever something arrives, which can also be a sign that the connection is still open.
+ * @param signal Ends the reading. Old browsers only know requests that can't be aborted anymore once the answer arrives.
  * @yields The messages.
  */
-export async function* readMessages(stream: ReadableStream<Uint8Array>, onData?: () => void): AsyncGenerator<BlurayMenuMessage> {
+export async function* readMessages(stream: ReadableStream<Uint8Array>, onData?: () => void, signal?: AbortSignal): AsyncGenerator<BlurayMenuMessage> {
     const reader = stream.getReader();
+    signal?.addEventListener('abort', () => {
+        reader.cancel().catch(() => {
+            // It has ended already.
+        });
+    });
     let data = new Uint8Array(0);
     try {
         for (;;) {
