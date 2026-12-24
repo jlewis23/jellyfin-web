@@ -5,6 +5,8 @@
 }
 
 .menuKeys-pad {
+    /* Left is left in every language. */
+    direction: ltr;
     display: grid;
     grid-template-areas:
         ". up ."
