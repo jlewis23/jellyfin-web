@@ -49,7 +49,7 @@ vi.mock('lib/jellyfin-apiclient', () => ({
         })
     }
 }));
-vi.mock('scripts/inputManager', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
+vi.mock('scripts/inputManager', () => ({ default: { on: vi.fn(), off: vi.fn(), notify: vi.fn() } }));
 vi.mock('./blurayMenuBackground', () => ({
     BlurayMenuBackground: class {
         play = playBackground;

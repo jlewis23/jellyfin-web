@@ -39,7 +39,8 @@ vi.mock('lib/jellyfin-apiclient', () => ({
 vi.mock('scripts/inputManager', () => ({
     default: {
         on: (element: HTMLElement, callback: EventListener) => element.addEventListener('command', callback),
-        off: (element: HTMLElement, callback: EventListener) => element.removeEventListener('command', callback)
+        off: (element: HTMLElement, callback: EventListener) => element.removeEventListener('command', callback),
+        notify: vi.fn()
     }
 }));
 

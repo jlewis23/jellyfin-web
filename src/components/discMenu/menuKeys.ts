@@ -72,6 +72,8 @@ export function listenToMenuKeys(dlg: HTMLElement, screen: HTMLElement, onKey: (
             return;
         }
 
+        // Nobody else gets to know that the viewer is there, and the screen saver would start.
+        inputManager.notify();
         e.preventDefault();
         e.stopPropagation();
     });

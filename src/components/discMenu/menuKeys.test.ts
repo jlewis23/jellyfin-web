@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import inputManager from 'scripts/inputManager';
+
 import { getMenuButtonsHtml, listenToMenuKeys } from './menuKeys';
 
 vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
@@ -7,7 +9,8 @@ vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key } }
 vi.mock('scripts/inputManager', () => ({
     default: {
         on: (element: HTMLElement, callback: EventListener) => element.addEventListener('command', callback),
-        off: (element: HTMLElement, callback: EventListener) => element.removeEventListener('command', callback)
+        off: (element: HTMLElement, callback: EventListener) => element.removeEventListener('command', callback),
+        notify: vi.fn()
     }
 }));
 
@@ -72,6 +75,14 @@ describe('listenToMenuKeys', () => {
         press('ArrowDown');
         press('ArrowDown', { repeat: true });
         expect(onKey.mock.calls).toEqual([ [ 'Down', false ], [ 'Down', true ] ]);
+    });
+
+    it('should let the app know that the viewer is there', () => {
+        vi.mocked(inputManager.notify).mockReset();
+        press('a');
+        expect(inputManager.notify).not.toHaveBeenCalled();
+        press('ArrowDown');
+        expect(inputManager.notify).toHaveBeenCalledTimes(1);
     });
 
     it('should leave other keys alone', () => {

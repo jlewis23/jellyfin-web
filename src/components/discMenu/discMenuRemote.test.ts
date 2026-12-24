@@ -36,7 +36,7 @@ vi.mock('components/router/appRouter', () => ({ appRouter: { ready: () => Promis
 vi.mock('components/toast/toast', () => ({ default: vi.fn() }));
 vi.mock('elements/emby-button/paper-icon-button-light', () => ({}));
 vi.mock('lib/globalize', () => ({ default: { translate: (key: string) => key, getCurrentLocale: () => 'de' } }));
-vi.mock('scripts/inputManager', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
+vi.mock('scripts/inputManager', () => ({ default: { on: vi.fn(), off: vi.fn(), notify: vi.fn() } }));
 vi.mock('./discTitle', () => ({ waitForDialogs: vi.fn() }));
 
 /** How long a dialog takes to close. */
