@@ -270,6 +270,11 @@ export class BlurayMenuPlayer {
 
                     throw err;
                 }
+
+                // Otherwise the menu is complete once the video plays.
+                if (this.onUpdate && !this.video) {
+                    loading.hide();
+                }
                 break;
             case 'video':
                 // The server repeats the last one for every new connection.

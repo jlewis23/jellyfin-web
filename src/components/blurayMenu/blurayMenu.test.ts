@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import dialogHelper from 'components/dialogHelper/dialogHelper';
 import { type DiscTitleResult, playDiscTitle } from 'components/discMenu/discTitle';
 import { markPlace } from 'components/discMenu/viewer';
+import loading from 'components/loading/loading';
 import toast from 'components/toast/toast';
 
 import { BlurayMenuPlayer } from './blurayMenu';
@@ -400,6 +401,15 @@ describe('BlurayMenuPlayer', () => {
         await press('ArrowDown', true);
         expect(getRequests('POST').filter(url => url.includes('/Keys/')).map(url => url.match(/Keys\/(\w+)/)![1])).toEqual([ 'Down', 'Enter', 'Down' ]);
         expect(allowSound).toHaveBeenCalledTimes(3);
+        await press('Escape');
+    });
+
+    it('should show a menu that only draws', async () => {
+        await open();
+        vi.mocked(loading.hide).mockReset();
+        server.showPicture();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(loading.hide).toHaveBeenCalled();
         await press('Escape');
     });
 
