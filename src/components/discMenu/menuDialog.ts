@@ -6,6 +6,8 @@ export class MenuDialog {
     readonly element: HTMLElement;
     /** Whether the dialog closes or has closed, no matter how. Whatever happens to the menu after that doesn't count. */
     isClosing = false;
+    /** Gives the focus back to the menu after a click beside everything in it. */
+    onFocusLost?: () => void;
 
     /**
      * @param className The dialog's class.
@@ -26,6 +28,10 @@ export class MenuDialog {
         this.element.setAttribute('role', 'dialog');
         this.element.setAttribute('aria-label', globalize.translate('DiscMenu'));
         this.element.innerHTML = html;
+
+        // Without this, a click beside the buttons would take the focus out of the dialog, and the keyboard with it.
+        this.element.tabIndex = -1;
+        this.element.addEventListener('focus', () => this.onFocusLost?.());
 
         // The browser's back button closes the dialog, too.
         this.element.addEventListener('closing', () => {

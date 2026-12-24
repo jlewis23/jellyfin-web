@@ -8,6 +8,10 @@
     color: #fff;
     cursor: none;
 
+    &:focus {
+        outline: none;
+    }
+
     .menuKeys-close,
     .menuKeys-pad {
         opacity: 0;

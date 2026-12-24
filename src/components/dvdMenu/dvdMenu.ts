@@ -295,6 +295,7 @@ export class DvdMenuPlayer {
             }
         };
 
+        dialog.onFocusLost = () => focusButton(selected);
         closeButton.addEventListener('click', () => dialog.close());
         inputManager.on(dlg, onCommand);
         try {

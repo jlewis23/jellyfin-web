@@ -309,7 +309,7 @@ export class BlurayMenuPlayer {
         this.lostTime &&= Date.now();
 
         const dialog = new MenuDialog('blurayMenu', `
-            <div class="blurayMenu-screen" tabindex="-1">
+            <div class="blurayMenu-screen" tabindex="0">
                 <video class="blurayMenu-picture" poster="${EMPTY_POSTER}" playsinline></video>
             </div>
             ${getMenuButtonsHtml()}`);
@@ -360,6 +360,7 @@ export class BlurayMenuPlayer {
             padTimer = setTimeout(() => dlg.classList.remove('blurayMenu-withPad'), PAD_TIME);
         };
 
+        dialog.onFocusLost = () => screen.focus();
         dlg.addEventListener('pointermove', showPad);
         dlg.addEventListener('pointerdown', showPad);
         const stopListening = listenToMenuKeys(dlg, screen, press, () => dialog.close());

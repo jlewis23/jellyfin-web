@@ -20,7 +20,20 @@ describe('MenuDialog', () => {
 
     it('should show the menu in a dialog with a name', () => {
         const { element } = new MenuDialog('test', '<p>menu</p>');
-        expect(element.outerHTML).toBe('<div class="test" role="dialog" aria-label="DiscMenu"><p>menu</p></div>');
+        expect(element.outerHTML).toBe('<div class="test" role="dialog" aria-label="DiscMenu" tabindex="-1"><p>menu</p></div>');
+    });
+
+    it('should keep the focus after a click beside the menu, and give it back', () => {
+        const dialog = new MenuDialog('test', '<button>button</button>');
+        document.body.append(dialog.element);
+        dialog.element.focus();
+        expect(document.activeElement).toBe(dialog.element);
+
+        const button = dialog.element.querySelector('button')!;
+        button.focus();
+        dialog.onFocusLost = () => button.focus();
+        dialog.element.focus();
+        expect(document.activeElement).toBe(button);
     });
 
     it('should resolve once the dialog has closed', async () => {

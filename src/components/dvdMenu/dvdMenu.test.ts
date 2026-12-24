@@ -127,6 +127,16 @@ describe('DvdMenuPlayer', () => {
         expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'Videos/item/DvdMenu?skipToMenu=true&language=de' }));
     });
 
+    it('should keep the keyboard after a click beside the buttons', async () => {
+        await open(menu);
+        press('ArrowDown');
+        const selected = document.activeElement;
+        expect(selected?.className).toBe('dvdMenu-button');
+
+        getMenu()!.focus();
+        expect(document.activeElement).toBe(selected);
+    });
+
     it('should play what the disc goes on with', async () => {
         vi.mocked(playDiscTitle)
             .mockResolvedValueOnce({ hasEnded: false, positionTicks: 5 })

@@ -379,6 +379,18 @@ describe('BlurayMenuPlayer', () => {
         expect(playBackground).toHaveBeenCalledTimes(1);
     });
 
+    it('should keep the keyboard after a click beside the picture', async () => {
+        await open(menu);
+        const dlg = dialogs.at(-1)!;
+        document.body.append(dlg);
+        dlg.focus();
+        expect(document.activeElement?.className).toBe('blurayMenu-screen');
+        // Pages take the focus from elements that can't have it with the keys of a TV remote.
+        expect((document.activeElement as HTMLElement).tabIndex).toBe(0);
+        await press('Escape');
+        dlg.remove();
+    });
+
     it('should leave out a key that doesn\'t arrive', async () => {
         const onEnd = await open(menu);
         request.mockRejectedValueOnce(new AxiosError('Network Error'));

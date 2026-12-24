@@ -216,8 +216,6 @@ export class DiscMenuRemote {
             </div>
             ${getMenuButtonsHtml()}`);
         const dlg = dialog.element;
-        // Keeps the focus after a click beside the keys, which a keyboard needs.
-        dlg.tabIndex = -1;
 
         const press = (key: MenuKey) => {
             if (!dialog.isClosing) {
