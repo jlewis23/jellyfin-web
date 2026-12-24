@@ -171,8 +171,8 @@ describe('BlurayMenuPlayer', () => {
         return onEnd;
     };
 
-    const press = async (key: string) => {
-        dialogs.at(-1)!.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    const press = async (key: string, repeat = false) => {
+        dialogs.at(-1)!.dispatchEvent(new KeyboardEvent('keydown', { key, repeat }));
         await vi.advanceTimersByTimeAsync(0);
     };
 
@@ -377,6 +377,27 @@ describe('BlurayMenuPlayer', () => {
         server.showVideo(menu);
         await vi.advanceTimersByTimeAsync(0);
         expect(playBackground).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not fall behind a key that is held down', async () => {
+        await open(menu);
+        let answer: () => void;
+        request.mockImplementation(() => new Promise(resolve => {
+            answer = () => resolve({ data: {} });
+        }));
+        await press('ArrowDown');
+        await press('ArrowDown', true);
+        await press('ArrowDown', true);
+        await press('Enter');
+        expect(getRequests('POST').filter(url => url.includes('/Keys/'))).toHaveLength(1);
+
+        for (let i = 0; i < 4; i++) {
+            answer!();
+            await vi.advanceTimersByTimeAsync(0);
+        }
+        await press('ArrowDown', true);
+        expect(getRequests('POST').filter(url => url.includes('/Keys/')).map(url => url.match(/Keys\/(\w+)/)![1])).toEqual([ 'Down', 'Enter', 'Down' ]);
+        await press('Escape');
     });
 
     it('should keep the keyboard after a click beside the picture', async () => {

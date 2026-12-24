@@ -32,6 +32,8 @@ describe('listenToMenuKeys', () => {
     const press = (key: string, options?: KeyboardEventInit, target?: HTMLElement) =>
         send(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }), target);
 
+    const getKeys = () => onKey.mock.calls.map(([ key ]) => key);
+
     const command = (name: string) =>
         send(new CustomEvent('command', { detail: { command: name }, bubbles: true, cancelable: true }));
 
@@ -50,7 +52,7 @@ describe('listenToMenuKeys', () => {
         for (const key of [ 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter' ]) {
             expect(press(key)).toBe(true);
         }
-        expect(onKey.mock.calls.flat()).toEqual([ 'Up', 'Down', 'Left', 'Right', 'Enter' ]);
+        expect(getKeys()).toEqual([ 'Up', 'Down', 'Left', 'Right', 'Enter' ]);
 
         expect(press('Escape')).toBe(true);
         expect(onClose).toHaveBeenCalledTimes(1);
@@ -60,10 +62,16 @@ describe('listenToMenuKeys', () => {
         for (const name of [ 'up', 'down', 'left', 'right', 'select' ]) {
             expect(command(name)).toBe(true);
         }
-        expect(onKey.mock.calls.flat()).toEqual([ 'Up', 'Down', 'Left', 'Right', 'Enter' ]);
+        expect(getKeys()).toEqual([ 'Up', 'Down', 'Left', 'Right', 'Enter' ]);
 
         expect(command('back')).toBe(true);
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('should tell a key that is held down from others', () => {
+        press('ArrowDown');
+        press('ArrowDown', { repeat: true });
+        expect(onKey.mock.calls).toEqual([ [ 'Down', false ], [ 'Down', true ] ]);
     });
 
     it('should leave other keys alone', () => {
@@ -85,7 +93,7 @@ describe('listenToMenuKeys', () => {
             expect(document.activeElement).toBe(screen);
             expect(button.tabIndex).toBe(-1);
         }
-        expect(onKey.mock.calls.flat()).toEqual([ 'Up', 'Down', 'Left', 'Right', 'Enter' ]);
+        expect(getKeys()).toEqual([ 'Up', 'Down', 'Left', 'Right', 'Enter' ]);
 
         getButton('ButtonClose').click();
         expect(onClose).toHaveBeenCalledTimes(1);

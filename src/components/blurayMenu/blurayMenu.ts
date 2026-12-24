@@ -65,6 +65,8 @@ export class BlurayMenuPlayer {
     private lostTime?: number;
     private sessionId?: string;
     private lastRequest: Promise<unknown> = Promise.resolve();
+    /** How many requests wait for an answer. */
+    private waitingRequests = 0;
     private video?: BlurayMenuVideo;
     private lastVideoNumber?: number;
     private hasStopped = false;
@@ -147,7 +149,10 @@ export class BlurayMenuPlayer {
      * @param isNeeded Whether the menu can't go on without it. The viewer can press a key again.
      */
     private post(path: string, params?: Record<string, number>, isNeeded = false) {
-        this.lastRequest = this.lastRequest.then(() => this.send(path, params, isNeeded));
+        this.waitingRequests++;
+        this.lastRequest = this.lastRequest.then(() => this.send(path, params, isNeeded)).finally(() => {
+            this.waitingRequests--;
+        });
     }
 
     private async send(path: string, params: Record<string, number> | undefined, isNeeded: boolean) {
@@ -320,11 +325,14 @@ export class BlurayMenuPlayer {
         screen.append(this.canvas);
         const background = new BlurayMenuBackground(videoElement, this.item, this.api);
 
-        const press = (key: MenuKey) => {
-            if (!dialog.isClosing) {
-                this.hasShownMenu = true;
-                this.post(`Keys/${key}`);
+        const press = (key: MenuKey, isRepeated: boolean) => {
+            // The menu would go on moving after a key is released if the server answers slower than that repeats.
+            if (dialog.isClosing || (isRepeated && this.waitingRequests)) {
+                return;
             }
+
+            this.hasShownMenu = true;
+            this.post(`Keys/${key}`);
         };
 
         const update = () => {

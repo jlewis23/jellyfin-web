@@ -47,11 +47,11 @@ export const getMenuButtonsHtml = () => `
  * Listens to a keyboard, remote controls, gamepads and the buttons in a menu's dialog.
  * @param dlg The dialog, with the buttons of getMenuButtonsHtml in it.
  * @param screen The part of the dialog that has the focus while the viewer uses the menu.
- * @param onKey Called for every key.
+ * @param onKey Called for every key, also while the viewer holds one down.
  * @param onClose Called when the viewer wants to close the menu.
  * @returns A function that stops listening.
  */
-export function listenToMenuKeys(dlg: HTMLElement, screen: HTMLElement, onKey: (key: MenuKey) => void, onClose: () => void) {
+export function listenToMenuKeys(dlg: HTMLElement, screen: HTMLElement, onKey: (key: MenuKey, isRepeated: boolean) => void, onClose: () => void) {
     const closeButton = dlg.querySelector<HTMLElement>('.menuKeys-close')!;
 
     dlg.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -65,7 +65,7 @@ export function listenToMenuKeys(dlg: HTMLElement, screen: HTMLElement, onKey: (
         }
 
         if (key) {
-            onKey(key);
+            onKey(key, e.repeat);
         } else if (e.key === 'Escape') {
             onClose();
         } else {
@@ -79,7 +79,7 @@ export function listenToMenuKeys(dlg: HTMLElement, screen: HTMLElement, onKey: (
     const onCommand = (e: CustomEvent<{ command: string }>) => {
         const { command } = e.detail;
         if (COMMAND_KEYS[command]) {
-            onKey(COMMAND_KEYS[command]);
+            onKey(COMMAND_KEYS[command], false);
         } else if (command === 'back') {
             onClose();
         } else {
@@ -94,7 +94,7 @@ export function listenToMenuKeys(dlg: HTMLElement, screen: HTMLElement, onKey: (
         const button = dlg.querySelector<HTMLElement>(`.menuKeys-key${key}`)!;
         button.tabIndex = -1;
         button.addEventListener('click', () => {
-            onKey(key);
+            onKey(key, false);
             screen.focus();
         });
     }

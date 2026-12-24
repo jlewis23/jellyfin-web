@@ -53,7 +53,7 @@ describe('DiscMenuRemote', () => {
     };
 
     const getRemote = () => document.querySelector<HTMLElement>('.discMenuRemote');
-    const press = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    const press = (key: string, repeat = false) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true }));
 
     /** Waits until everything that takes a while after a title or a closed dialog is done. */
     const settle = () => vi.advanceTimersByTimeAsync(1000);
@@ -123,6 +123,23 @@ describe('DiscMenuRemote', () => {
         expect(player.sendCommand.mock.calls.flat()).toEqual([
             { Name: 'MoveUp' }, { Name: 'MoveDown' }, { Name: 'MoveLeft' }, { Name: 'MoveRight' }, { Name: 'Select' }
         ]);
+    });
+
+    it('should not send more keys than the TV can take while one is held down', async () => {
+        await open();
+        press('ArrowDown');
+        for (let i = 0; i < 30; i++) {
+            await vi.advanceTimersByTimeAsync(33);
+            press('ArrowDown', true);
+        }
+        expect(player.sendCommand.mock.calls.length).toBeGreaterThan(2);
+        expect(player.sendCommand.mock.calls.length).toBeLessThan(6);
+
+        // Those that the viewer presses one after the other all count.
+        player.sendCommand.mockReset();
+        press('ArrowDown');
+        press('ArrowDown');
+        expect(player.sendCommand).toHaveBeenCalledTimes(2);
     });
 
     it('should make room for a title and come back after it', async () => {

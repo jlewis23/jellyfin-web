@@ -46,6 +46,9 @@ const OPENING_TIME = 30000;
 /** How long to wait for late messages about a title that has ended, in milliseconds. An error's dialog opens after 300. */
 const MESSAGE_TIME = 500;
 
+/** How long to wait between the keys while the viewer holds one down, in milliseconds. */
+const REPEAT_TIME = 250;
+
 /** How long the app may take to go back to another page after a title, in milliseconds. */
 const PAGE_TIME = 3000;
 
@@ -216,11 +219,16 @@ export class DiscMenuRemote {
             </div>
             ${getMenuButtonsHtml()}`);
         const dlg = dialog.element;
+        let lastPressTime = 0;
 
-        const press = (key: MenuKey) => {
-            if (!dialog.isClosing) {
-                this.player.sendCommand({ Name: KEY_COMMANDS[key] });
+        const press = (key: MenuKey, isRepeated: boolean) => {
+            // The TV sends each key to the server, which takes a moment.
+            if (dialog.isClosing || (isRepeated && Date.now() - lastPressTime < REPEAT_TIME)) {
+                return;
             }
+
+            lastPressTime = Date.now();
+            this.player.sendCommand({ Name: KEY_COMMANDS[key] });
         };
 
         const stopListening = listenToMenuKeys(dlg, dlg, press, () => dialog.close());
