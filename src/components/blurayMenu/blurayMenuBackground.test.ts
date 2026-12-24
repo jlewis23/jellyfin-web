@@ -123,6 +123,37 @@ describe('BlurayMenuBackground', () => {
         expect(players[0].recoverMediaError).toHaveBeenCalledTimes(1);
     });
 
+    describe('if the browser only allows sound after a click', () => {
+        const refuse = () => vi.mocked(element.play).mockRejectedValueOnce(new DOMException('no click yet', 'NotAllowedError'));
+
+        beforeEach(async () => {
+            refuse();
+            background.stop();
+            await background.play(video);
+        });
+
+        it('should play without sound, until the viewer presses something', () => {
+            expect(element.muted).toBe(true);
+            Object.defineProperty(element, 'paused', { value: false });
+            background.allowSound();
+            expect(element.muted).toBe(false);
+            expect(element.play).toHaveBeenCalledTimes(2);
+        });
+
+        it('should go on without sound if that doesn\'t count', async () => {
+            // Browsers stop the video then.
+            refuse();
+            background.allowSound();
+            await vi.waitFor(() => expect(element.play).toHaveBeenCalledTimes(4));
+            expect(element.muted).toBe(true);
+        });
+    });
+
+    it('should leave the sound alone otherwise', () => {
+        background.allowSound();
+        expect(element.play).not.toHaveBeenCalled();
+    });
+
     it('should not take a change of videos for an error', () => {
         Object.defineProperty(element, 'error', { value: { code: 1, MEDIA_ERR_ABORTED: 1 } });
         element.dispatchEvent(new Event('error'));

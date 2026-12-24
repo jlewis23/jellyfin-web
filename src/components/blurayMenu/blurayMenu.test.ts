@@ -10,9 +10,10 @@ import toast from 'components/toast/toast';
 
 import { BlurayMenuPlayer } from './blurayMenu';
 
-const { request, playBackground, dialogs } = vi.hoisted(() => ({
+const { request, playBackground, allowSound, dialogs } = vi.hoisted(() => ({
     request: vi.fn(),
     playBackground: vi.fn(),
+    allowSound: vi.fn(),
     dialogs: [] as HTMLElement[]
 }));
 
@@ -51,6 +52,7 @@ vi.mock('scripts/inputManager', () => ({ default: { on: vi.fn(), off: vi.fn() } 
 vi.mock('./blurayMenuBackground', () => ({
     BlurayMenuBackground: class {
         play = playBackground;
+        allowSound = allowSound;
         stop = () => undefined;
     }
 }));
@@ -183,7 +185,7 @@ describe('BlurayMenuPlayer', () => {
         vi.stubGlobal('fetch', server.fetch);
         vi.stubGlobal('createImageBitmap', decode);
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as RenderingContext);
-        for (const mock of [ playDiscTitle, toast, request, playBackground, decode, context.drawImage ]) {
+        for (const mock of [ playDiscTitle, toast, request, playBackground, allowSound, decode, context.drawImage ]) {
             vi.mocked(mock).mockReset();
         }
         vi.mocked(markPlace).mockReset().mockReturnValue(() => false);
@@ -397,6 +399,7 @@ describe('BlurayMenuPlayer', () => {
         }
         await press('ArrowDown', true);
         expect(getRequests('POST').filter(url => url.includes('/Keys/')).map(url => url.match(/Keys\/(\w+)/)![1])).toEqual([ 'Down', 'Enter', 'Down' ]);
+        expect(allowSound).toHaveBeenCalledTimes(3);
         await press('Escape');
     });
 

@@ -332,6 +332,7 @@ export class BlurayMenuPlayer {
             }
 
             this.hasShownMenu = true;
+            background.allowSound();
             this.post(`Keys/${key}`);
         };
 

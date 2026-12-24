@@ -48,6 +48,8 @@ export class BlurayMenuBackground {
     private video?: BlurayMenuVideo;
     private playSessionId?: string | null;
     private recoveries = 0;
+    /** Whether the browser only plays without sound, as long as the viewer hasn't pressed anything. */
+    private isSilenced = false;
 
     constructor(element: HTMLVideoElement, item: BaseItemDto, api: Api) {
         this.element = element;
@@ -130,6 +132,20 @@ export class BlurayMenuBackground {
         await this.start();
     }
 
+    /** Turns the sound on, now that the viewer has pressed something. */
+    allowSound() {
+        if (!this.isSilenced) {
+            return;
+        }
+
+        this.isSilenced = false;
+        this.element.muted = false;
+        if (this.element.paused && !this.element.ended) {
+            // This didn't count for the browser, so it has stopped the video.
+            void this.start();
+        }
+    }
+
     /** Stops the video, and the server's work on it. */
     stop() {
         this.video = undefined;
@@ -189,6 +205,7 @@ export class BlurayMenuBackground {
             }
 
             // Browsers may only allow sound after a click on the page.
+            this.isSilenced = true;
             this.element.muted = true;
             await this.element.play().catch(() => loading.hide());
         }
