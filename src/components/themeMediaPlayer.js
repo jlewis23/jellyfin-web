@@ -13,6 +13,16 @@ import { playbackManager } from './playback/playbackmanager';
 
 let currentOwnerId;
 let currentThemeIds = [];
+let isAllowed = true;
+
+/**
+ * Sets whether pages may start their theme songs and videos. They must not while something with its own sound covers the
+ * page, such as the menu of a disc.
+ * @param {boolean} value _true_ if they may.
+ */
+export function setThemeMediaAllowed(value) {
+    isAllowed = value;
+}
 
 function playThemeMedia(items, ownerId) {
     const currentThemeItems = items.filter(function (i) {
@@ -22,7 +32,7 @@ function playThemeMedia(items, ownerId) {
     if (currentThemeItems.length) {
         // Stop if a theme song from another ownerId
         // Leave it alone if anything else (e.g user playing a movie)
-        if (!currentOwnerId && playbackManager.isPlaying()) {
+        if (!isAllowed || (!currentOwnerId && playbackManager.isPlaying())) {
             return;
         }
 
@@ -137,5 +147,8 @@ Events.on(playbackManager, 'playbackstart', (_e, player) => {
     // User played something manually
     if (currentThemeIds.indexOf(item.Id) == -1) {
         currentOwnerId = null;
+    } else if (!isAllowed) {
+        // It was already loading. The playback manager has to finish its start before it can be stopped.
+        setTimeout(() => playbackManager.stop(player), 0);
     }
 });

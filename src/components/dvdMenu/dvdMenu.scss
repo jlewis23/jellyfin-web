@@ -1,0 +1,60 @@
+.dvdMenu {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+
+    /* The background is dark in light themes, too. */
+    color: #fff;
+
+    &:focus {
+        outline: none;
+    }
+}
+
+/* As large as fits, in 4:3 or 16:9. The browsers of many TVs know neither aspect-ratio nor min(). */
+.dvdMenu-screen {
+    position: relative;
+    width: 100vw;
+    max-width: 133.33vh;
+    height: 75vw;
+    max-height: 100vh;
+}
+
+.dvdMenu-screen-wide {
+    max-width: 177.78vh;
+    height: 56.25vw;
+}
+
+.dvdMenu-picture {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* The disc draws its own buttons, and highlights the selected one. */
+.dvdMenu-button {
+    position: absolute;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+
+    &:focus {
+        outline: none;
+    }
+}
+
+.dvdMenu-busy .dvdMenu-button {
+    cursor: progress;
+}
+
+.dvdMenu-close {
+    position: absolute !important;
+    top: 0.5em;
+    right: 0.5em;
+    background: rgba(0, 0, 0, 0.5);
+}

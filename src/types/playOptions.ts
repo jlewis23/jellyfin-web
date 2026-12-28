@@ -9,6 +9,8 @@ export interface PlayOptions {
     fullscreen?: boolean
     /** The IDs of the items to play, used when items are not passed directly */
     ids?: string[]
+    /** Whether a disc's menu plays this title. It plays by itself then, without intros, other parts or next episodes */
+    isDiscTitle?: boolean
     /** Whether this is the first item in the play queue */
     isFirstItem?: boolean
     /** The list of items in the play queue */

@@ -114,6 +114,7 @@
 - [TheDreadPirate](https://github.com/thedreaddpirate)
 - [bymoxb](https://github.com/bymoxb)
 - [maxileith](https://github.com/maxileith)
+- [jlewis23](https://github.com/jlewis23)
 
 ## Emby Contributors
 

@@ -66,6 +66,12 @@ const PLAYER_STATE = {
 
 const messageNamespace = 'urn:x-cast:com.connectsdk';
 
+/** How long a receiver may take to say that it can show disc menus, in milliseconds. Older ones never do. */
+const DISC_MENU_ANSWER_TIME = 10000;
+
+/** The commands for the keys of a disc menu. */
+const DISC_MENU_KEYS = ['MoveUp', 'MoveDown', 'MoveLeft', 'MoveRight', 'Select'];
+
 class CastPlayer {
     constructor() {
         /* device variables */
@@ -82,6 +88,12 @@ class CastPlayer {
         this.castPlayerState = PLAYER_STATE.IDLE;
 
         this.hasReceivers = false;
+
+        // @type {Promise<boolean>} Whether the connected receiver can show disc menus
+        this.discMenuSupport = Promise.resolve(false);
+
+        // @type {?string} What the receiver shows of a disc: Menu, Title or Closed
+        this.discMenuState = null;
 
         // bind once - commit 2ebffc2271da0bc5e8b13821586aee2a2e3c7753
         this.errorHandler = this.onError.bind(this);
@@ -178,8 +190,30 @@ class CastPlayer {
                 alertText(globalize.translate('MessageChromecastConnectionError'), globalize.translate('HeaderError'));
             }, 300);
         } else if (message.type) {
+            if (message.type === 'discmenuchange') {
+                this.confirmDiscMenuSupport();
+                this.discMenuState = message.data.State;
+            }
+
             Events.trigger(this, message.type, [message.data]);
         }
+    }
+
+    /**
+     * Waits for the answer to Identify that only receivers with disc menus give.
+     */
+    awaitDiscMenuSupport() {
+        this.discMenuState = null;
+        this.discMenuSupport = new Promise(resolve => {
+            this.resolveDiscMenuSupport = resolve;
+            setTimeout(() => resolve(false), DISC_MENU_ANSWER_TIME);
+        });
+    }
+
+    confirmDiscMenuSupport() {
+        this.resolveDiscMenuSupport?.(true);
+        // The answer also counts if it comes late.
+        this.discMenuSupport = Promise.resolve(true);
     }
 
     /**
@@ -212,6 +246,8 @@ class CastPlayer {
 
             console.debug('[chromecastPlayer] sessionUpdateListener: setting currentMediaSession to null');
             this.currentMediaSession = null;
+            this.discMenuSupport = Promise.resolve(false);
+            this.discMenuState = null;
 
             sendConnectionResult(false);
         }
@@ -247,6 +283,8 @@ class CastPlayer {
         document.addEventListener('volumeupbutton', onVolumeUpKeyDown, false);
         document.addEventListener('volumedownbutton', onVolumeDownKeyDown, false);
 
+        // Before the event, because pages ask as soon as the player changes
+        this.awaitDiscMenuSupport();
         Events.trigger(this, 'connect');
         this.sendMessage({
             options: {},
@@ -593,6 +631,11 @@ function initializeChromecast() {
         Events.trigger(instance, 'timeupdate', [state]);
     });
 
+    Events.on(instance._castPlayer, 'discmenuchange', function (e, data) {
+        console.debug('[chromecastPlayer] discmenuchange');
+        Events.trigger(instance, 'discmenuchange', [data]);
+    });
+
     bindEventForRelay(instance, 'timeupdate');
     bindEventForRelay(instance, 'pause');
     bindEventForRelay(instance, 'unpause');
@@ -850,9 +893,21 @@ class ChromecastPlayer {
         });
     }
 
-    stop() {
+    async stop() {
         // suppress playing a next media item after this one. See playbackManager
         this._playNextAfterEnded = false;
+
+        const item = this.lastPlayerData?.NowPlayingItem;
+        if (item && this.isPlayingDiscTitle()) {
+            try {
+                // The disc's menu comes back on the TV, and nobody could use it without a remote for it.
+                const { followDiscTitle } = await import('components/discMenu/discMenu');
+                followDiscTitle(item);
+            } catch (err) {
+                console.error('[chromecastPlayer] failed to load the remote for disc menus', err);
+            }
+        }
+
         return this._castPlayer.sendMessage({
             options: {},
             command: 'Stop'
@@ -864,6 +919,49 @@ class ChromecastPlayer {
             options: options,
             command: 'DisplayContent'
         });
+    }
+
+    /**
+     * Checks whether the connected receiver can show the menus of disc images.
+     * @returns {Promise<boolean>} Settles once the receiver has answered, or has had the time to.
+     */
+    canShowDiscMenu() {
+        return this._castPlayer?.discMenuSupport || Promise.resolve(false);
+    }
+
+    /**
+     * Checks whether the TV plays a title that a disc's menu started. The menu comes back when that stops.
+     * @returns {boolean} _true_ if it does.
+     */
+    isPlayingDiscTitle() {
+        return this._castPlayer?.discMenuState === 'Title';
+    }
+
+    /**
+     * Shows the menu of a disc image on the TV. The player's discmenuchange events tell what becomes of it.
+     * @param {Object} options The disc image as the only one of the items, and the language for the menu.
+     * @returns {Promise<void>} Rejects if the receiver can't show disc menus.
+     */
+    async showDiscMenu(options) {
+        // Older receivers would play the item instead
+        if (!await this.canShowDiscMenu()) {
+            throw new Error('the receiver can not show disc menus');
+        }
+
+        return this._castPlayer.loadMedia(options, 'ShowDiscMenu');
+    }
+
+    /**
+     * Sends a key to the disc menu on the TV.
+     * @param {{ Name: string }} cmd The command. Others than the keys are ignored, as receivers take unknown commands for "play".
+     */
+    async sendCommand(cmd) {
+        if (DISC_MENU_KEYS.includes(cmd.Name) && await this.canShowDiscMenu()) {
+            this._castPlayer.sendMessage({
+                options: {},
+                command: cmd.Name
+            });
+        }
     }
 
     setMute(isMuted) {

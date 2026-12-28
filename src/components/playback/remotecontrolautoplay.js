@@ -9,6 +9,13 @@ function transferPlayback(oldPlayer, newPlayer) {
         return;
     }
 
+    const mediaSource = playbackManager.currentMediaSource(oldPlayer);
+    if (mediaSource?.DvdTitleNumber || mediaSource?.BlurayPlaylistNumber != null) {
+        // This title only exists for the disc's menu here. The new player would play the movie, from the title's position.
+        playbackManager.stop(oldPlayer);
+        return;
+    }
+
     playbackManager.getPlaylist(oldPlayer).then(playlist => {
         const playlistIds = playlist.map(x => x.Id);
         const playState = state.PlayState || {};

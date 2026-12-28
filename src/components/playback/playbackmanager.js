@@ -48,6 +48,14 @@ function enableLocalPlaylistManagement(player) {
     return player.isLocalPlayer;
 }
 
+/**
+ * Checks whether a player can play a single title of a disc image, which the disc's menu started.
+ * External apps can't, because they get the whole image from the server.
+ */
+function canPlayDiscTitle(player) {
+    return !player.isExternalPlayer && (enableLocalPlaylistManagement(player) || !!player.playDiscTitle);
+}
+
 function supportsPhysicalVolumeControl(player) {
     return player.isLocalPlayer && appHost.supports(AppFeature.PhysicalVolumeControl);
 }
@@ -261,7 +269,7 @@ function enableIntros(item) {
 }
 
 function getIntros(firstItem, apiClient, options) {
-    if (options.startPositionTicks || options.startIndex || options.fullscreen === false || !enableIntros(firstItem) || !userSettings.enableCinemaMode()) {
+    if (options.isDiscTitle || options.startPositionTicks || options.startIndex || options.fullscreen === false || !enableIntros(firstItem) || !userSettings.enableCinemaMode()) {
         return Promise.resolve({
             Items: []
         });
@@ -656,7 +664,8 @@ function truncatePlayOptions(playOptions) {
         mediaSourceId: playOptions.mediaSourceId,
         audioStreamIndex: playOptions.audioStreamIndex,
         subtitleStreamIndex: playOptions.subtitleStreamIndex,
-        startPositionTicks: playOptions.startPositionTicks
+        startPositionTicks: playOptions.startPositionTicks,
+        isDiscTitle: playOptions.isDiscTitle
     };
 }
 
@@ -718,6 +727,8 @@ export class PlaybackManager {
         let currentPairingId = null;
 
         this._playNextAfterEnded = true;
+        // How many videos were started on this device, apart from the titles of discs
+        this.playedVideos = 0;
         const playerStates = {};
 
         this._playQueueManager = new PlayQueueManager();
@@ -2145,6 +2156,14 @@ export class PlaybackManager {
 
             if (options.fullscreen) {
                 loading.show();
+                if (!options.isDiscTitle) {
+                    self.playedVideos++;
+                }
+            }
+
+            // A disc's menu decides by itself what comes before and after a title.
+            if (options.isDiscTitle) {
+                return playWithIntros(options.items, options);
             }
 
             let { items } = options;
@@ -2512,14 +2531,17 @@ export class PlaybackManager {
             return setStreamUrls(items, deviceProfile, options.maxBitrate, apiClient, options.startPosition).then(function () {
                 loading.hide();
 
-                return player.play({
+                const playerOptions = {
                     items,
                     startPositionTicks: options.startPosition || 0,
                     mediaSourceId,
                     audioStreamIndex: options.audioStreamIndex,
                     subtitleStreamIndex: options.subtitleStreamIndex,
                     startIndex: options.startIndex
-                });
+                };
+
+                // Unlike play(), playDiscTitle() waits for the end and says where it was, so that the disc's menu can go on.
+                return options.isDiscTitle ? player.playDiscTitle(playerOptions) : player.play(playerOptions);
             });
         }
 
@@ -2696,7 +2718,13 @@ export class PlaybackManager {
 
             const apiClient = ServerConnections.getApiClient(item.ServerId);
             const isLiveTv = [BaseItemKind.TvChannel, BaseItemKind.LiveTvChannel].includes(item.Type);
-            const getSourceItem = isLiveTv ? Promise.resolve(null) : apiClient.getItem(apiClient.getCurrentUserId(), mediaSourceId || item.Id);
+            const getSourceItem = isLiveTv ? Promise.resolve(null) : apiClient.getItem(apiClient.getCurrentUserId(), mediaSourceId || item.Id).catch(err => {
+                // Versions are items of their own, but the titles of a DVD image are not.
+                if (mediaSourceId && mediaSourceId !== item.Id) {
+                    return null;
+                }
+                throw err;
+            });
 
             return Promise.all([promise, player.getDeviceProfile(item), apiClient.getCurrentUser(), getSourceItem]).then(function (responses) {
                 const deviceProfile = responses[1];
@@ -2723,6 +2751,7 @@ export class PlaybackManager {
                     audioStreamIndex,
                     subtitleStreamIndex,
                     startIndex: playOptions.startIndex,
+                    isDiscTitle: playOptions.isDiscTitle,
                     enableDirectPlay: null,
                     enableDirectStream: null,
                     allowVideoStreamCopy: null,
@@ -2730,6 +2759,12 @@ export class PlaybackManager {
                 };
 
                 if (player && !enableLocalPlaylistManagement(player)) {
+                    if (activePlayer && activePlayer !== player) {
+                        // The new player may not tell that it plays. The old one would stay the current player then, and break the next
+                        // playback, because it has already stopped.
+                        removeCurrentPlayer(activePlayer);
+                    }
+
                     return sendPlaybackListToPlayer(player, playOptions.items, deviceProfile, apiClient, mediaSourceId, options);
                 }
 
@@ -3075,6 +3110,10 @@ export class PlaybackManager {
         function getPlayer(item, playOptions, forceLocalPlayers) {
             const serverItem = isServerItem(item);
             return getAutomaticPlayers(self, forceLocalPlayers).filter(function (p) {
+                if (playOptions.isDiscTitle && !canPlayDiscTitle(p)) {
+                    return false;
+                }
+
                 if (p.canPlayMediaType(item.MediaType)) {
                     if (serverItem) {
                         if (p.canPlayItem) {

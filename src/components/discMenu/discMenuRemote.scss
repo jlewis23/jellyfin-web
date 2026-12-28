@@ -1,0 +1,34 @@
+.discMenuRemote {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    &:focus {
+        outline: none;
+    }
+
+    h1 {
+        box-sizing: border-box;
+        max-width: 100%;
+        margin: 0;
+
+        /* Keeps clear of the close button. */
+        padding: 0 2em;
+        text-align: center;
+        overflow-wrap: break-word;
+    }
+
+    .menuKeys-pad {
+        font-size: 160%;
+    }
+}
+
+.discMenuRemote-device {
+    margin: 0.5em 0 1.5em;
+
+    .material-icons {
+        margin: 0 0.2em;
+        vertical-align: middle;
+    }
+}
